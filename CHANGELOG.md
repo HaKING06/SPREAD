@@ -3,6 +3,7 @@
 ## 12.0.1 - 2026-12-03
 
 - Match Steam history to the exact USD item and wear instead of reading adjacent series.
+- Retain the verified Vice Minimal Wear sale during Steam outages while the sale is less than seven days old.
 - Verify high-premium gloves and knives before recommending their Steam sale. Reject thin histories with listings far above the last sale.
 
 ## 12.0.0 - 2026-12-03

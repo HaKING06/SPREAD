@@ -6,6 +6,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { calcRealisticSteamSell, extractSteamPriceHistory } from '../src/steam-history.js';
+import { applySteamHistorySeed } from '../public/js/core/steam-history-seed.js';
 import { MarketService } from '../public/js/services/market-api.js';
 import { evaluateExecutionStress } from '../public/js/core/execution-stress.js';
 import { execFileSync, spawn } from 'node:child_process';
@@ -381,9 +382,14 @@ async function main() {
     const verified = evaluateItemMetrics(item, opts);
     const wrongCurrency = extractSteamPriceHistory(JSON.stringify(makeQuery(vice, 1000, 1, 3)), vice, now);
     const wrongWear = extractSteamPriceHistory(html, '★ Sport Gloves | Vice (Well-Worn)', now);
+    const captured = { [vice]: { ...item, stHistoryScope: null } };
+    applySteamHistorySeed(captured, 1795852800 * 1000 + 5 * 86400000);
+    const expired = { [vice]: {} };
+    applySteamHistorySeed(expired, 1795852800 * 1000 + 8 * 86400000);
     if (hist?.sold7d === 1 && hist.lastSaleUsd === 1050 && clearing === 1050
       && !unsupported.canRecommendSteamSale && verified.steamSellUsd === 1050
-      && verified.hasExactRecentSteamSale && !verified.canRecommendSteamSale && !wrongCurrency && !wrongWear) {
+      && verified.hasExactRecentSteamSale && !verified.canRecommendSteamSale && !wrongCurrency && !wrongWear
+      && captured[vice].stLast === 1050 && captured[vice].st7 === 1 && !expired[vice].stHistoryScope) {
       pass('Vice Minimal Wear uses the exact USD sale; the sparse ask premium stays out of recommendations.');
     } else {
       fail(`Steam exact-history and rare-entry guard failed: ${JSON.stringify({ hist, clearing, unsupported: unsupported.canRecommendSteamSale, verified: verified.steamSellUsd, eligible: verified.canRecommendSteamSale })}`);

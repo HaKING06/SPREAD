@@ -1,3 +1,4 @@
+import { applySteamHistorySeed } from '../core/steam-history-seed.js';
 /**
  * SPREAD (spread.haking.tr) — 3-Tier Live Market Data + Steam 24h Verification Service
  */
@@ -133,6 +134,7 @@ export class MarketService {
 
     this.catalogRaw = catalog;
     this.priceMap = snapshot.prices || {};
+    applySteamHistorySeed(this.priceMap);
     this.fxRates = { ...DEFAULT_FX_RATES, ...(snapshot.fx || {}) };
     this.sourceMode = 'snapshot';
     this.updatedAt = snapshot.updatedAt || new Date().toISOString();
