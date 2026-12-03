@@ -144,6 +144,7 @@ label {
 
   .header-row-top {
     flex-direction: column;
+    flex-wrap: nowrap;
     align-items: stretch;
     gap: 9px;
     padding-bottom: 8px;
@@ -168,6 +169,8 @@ label {
 
   /* Single-line smooth horizontal scroll strips — zero multi-row button soup! */
   .header-controls {
+    width: 100%;
+    min-width: 0;
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;

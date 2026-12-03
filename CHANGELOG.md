@@ -4,6 +4,7 @@
 
 - Restore colored strategy badges, item artwork and liquidity details in basket cards.
 - Share a visual item row across single and basket strategies with direct Steam and cash marketplace links.
+- Keep the mobile header controls inside their horizontal scroll area.
 
 ## 11.5.0 - 2026-12-03
 
