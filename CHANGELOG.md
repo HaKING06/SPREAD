@@ -1,5 +1,10 @@
 # Changelog
 
+## 11.6.0 - 2026-12-03
+
+- Restore colored strategy badges, item artwork and liquidity details in basket cards.
+- Share a visual item row across single and basket strategies with direct Steam and cash marketplace links.
+
 ## 11.5.0 - 2026-12-03
 
 - Apply editable baskets from every strategy card and compare alternative exits with the same filters.

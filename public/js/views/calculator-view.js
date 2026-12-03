@@ -1,3 +1,4 @@
+import { renderStrategyItem } from './strategy-item.js';
 /**
  * SPREAD (spread.haking.tr) — 2-Leg Trade Desk Calculator + Smart Capital Advisor View
  */
@@ -2002,6 +2003,8 @@ export function initCalculatorView(app) {
       const tr = isTr();
       for (const st of advisor.strategies) {
         const p = st.pair;
+        const renderItem = (item, qty, steamUsd, marketUsd, velocity, entry) =>
+          renderStrategyItem({ item, qty, steamUsd, marketUsd, velocity }, { entry, market: mkt, money, tr });
         if (splitActive) {
           const filters = {
             ...advisorFilters,
@@ -2031,8 +2034,10 @@ export function initCalculatorView(app) {
               updateBasketCard();
             }
           }, tr ? 'En iyi alternatif çıkışı göster' : 'Show best alternative exit');
-          const card = el('div', { className: 'strategy-card strategy-basket-card' },
-            el('span', { className: `pill ${st.id === 'LIQUID_CASES' ? 'pill-mint' : 'pill-muted'}` }, st.tag),
+          const profit = el('strong', { className: 'strategy-profit num txt-mint' });
+          const card = el('article', { className: 'strategy-card strategy-basket-card' },
+            el('div', { className: 'strategy-card-head' },
+              el('span', { className: `pill ${st.tagCls}` }, st.tag), profit),
             el('h4', { className: 'strategy-card-title' }, st.id === 'ULTRA_FAST'
               ? (tr ? 'Likit Ürünlerle Hızlı Çıkış' : 'Fast Exit with Liquid Items')
               : st.title),
@@ -2060,35 +2065,36 @@ export function initCalculatorView(app) {
             swap.textContent = selected === initial
               ? tr ? 'En iyi alternatif çıkışı göster' : 'Show best alternative exit'
               : tr ? 'İlk teklifi göster' : 'Show original offer';
-            detail.append(
-              el('strong', { className: 'num txt-mint' },
-                `${tr ? 'Tahmini net kâr' : 'Est. net profit'} ${money(selected.slippageAdjProfitUsd, true)} (${fmtPct(selected.slippageAdjRoiPct, true)})`),
-              el('div', { className: 'strategy-meta-strip num' },
-                `${tr ? 'Fiyat stresi' : 'Price stress'} ${money(selected.stressProfitUsd, true)} · ~${selected.minDays}–${selected.maxDays}${tr ? 'G' : 'D'}`)
-            );
-            if (selected.leftoverSteamUsd > 0) detail.append(el('div', { className: 'txt-muted num' },
-              `${tr ? 'Kâra değerlemesi dahil Steam bakiyesi' : 'Steam balance valued in estimated profit'} ${money(selected.leftoverSteamUsd)}`));
-            const estimatedAsk = selected.leg2Lines.some(({ item }) => {
+            profit.textContent = `${money(selected.slippageAdjProfitUsd, true)} (${fmtPct(selected.slippageAdjRoiPct, true)})`;
+            profit.title = tr ? 'Tahmini net kâr' : 'Estimated net profit';
+            for (const [entry, lines] of [[true, selected.leg1Lines], [false, selected.leg2Lines]]) {
+              detail.append(el('section', { className: 'strategy-leg' },
+                el('h5', { className: 'strategy-leg-title' }, entry
+                  ? (tr ? 'Alım' : 'Entry')
+                  : (tr ? 'Nakde dönüş' : 'Cash out')),
+                ...lines.map((line) => renderItem(line.item, line.qty, line.unitSteamUsd,
+                  entry ? line.unitBuyUsd : line.unitSellUsd, line.vel, entry))
+              ));
+            }
+            const stress = selected.stressProfitUsd;
+            detail.append(el('div', { className: 'strategy-meta-strip num' },
+              el('span', { className: stress < 0 ? 'txt-crimson' : 'txt-mint' },
+                `${tr ? 'Fiyat stresi' : 'Price stress'} ${money(stress, true)}`),
+              el('span', null, `~${selected.minDays}–${selected.maxDays}${tr ? 'G' : 'D'}`)
+            ));
+            const snapshot = app.market.sourceMode === 'snapshot';
+            const reference = selected.leg2Lines.some(({ item }) => {
               const age = Date.now() - Number(item.stAskVerifiedAt);
               return !(age >= 0 && age < 15 * 60 * 1000 && item.stSellOrd > 0);
             });
-            const dataNote = app.market.sourceMode === 'snapshot'
-              ? tr ? 'Piyasa anlık görüntüsünden hesaplandı.' : 'Calculated from the market snapshot.'
-              : tr ? 'Piyasa fiyatları değişebilir.' : 'Market quotes may change.';
-            detail.append(el('div', { className: 'txt-muted' }, estimatedAsk
-              ? `${dataNote} ${tr ? 'Steam alışında referans fiyat var.' : 'Steam purchases include a reference price.'}`
-              : dataNote));
-            for (const [isBuy, lines] of [[true, selected.leg1Lines], [false, selected.leg2Lines]]) {
-              detail.append(el('strong', null, isBuy ? (tr ? "Alım → Steam'de sat" : 'Buy → sell on Steam') : (tr ? 'Steam → nakde dön' : 'Steam → cash out')));
-              for (const line of lines) {
-                detail.append(el('div', { className: 'strategy-basket-line' },
-                  `${line.qty}× ${line.item.n}`,
-                  el('div', { className: 'txt-muted num' }, isBuy
-                    ? `${money(line.unitBuyUsd)} → ${money(line.unitSteamUsd)}`
-                    : `${money(line.unitSteamUsd)} → ${money(line.unitSellUsd)}`)
-                ));
-              }
-            }
+            const notes = [
+              snapshot && (tr ? 'Kayıtlı piyasa verisi' : 'Market snapshot'),
+              reference && (tr ? 'Steam alışında referans fiyat' : 'Steam purchase uses reference pricing'),
+              selected.leftoverSteamUsd > 0 && (tr
+                ? `Kâra dahil Steam bakiyesi ${money(selected.leftoverSteamUsd)}`
+                : `Steam balance valued in profit ${money(selected.leftoverSteamUsd)}`)
+            ].filter(Boolean);
+            if (notes.length) detail.append(el('div', { className: 'strategy-data-note' }, notes.join(' · ')));
             if (alternative === null) detail.append(el('div', { className: 'txt-muted' },
               tr ? 'Aynı filtrelere uyan farklı bir çıkış bulunamadı.' : 'No different exit fits the same filters.'));
           };
@@ -2126,60 +2132,10 @@ export function initCalculatorView(app) {
             el('h4', { className: 'strategy-card-title' }, st.title),
             el('div', { className: 'strategy-action-line num' }, st.actionLine)
           ),
-          el(
-            'div',
-            { className: 'pair-items-stack' },
-            el(
-              'div',
-              { className: 'pair-mini-item' },
-              el(
-                'div',
-                { className: 'pair-mini-thumb', style: { '--rarity-color': p.leg1.item.rc || '#b0c3d9' } },
-                el('img', { src: buildImageUrl(p.leg1.item.img), alt: p.leg1.item.n, loading: 'lazy' })
-              ),
-              el(
-                'div',
-                { className: 'pair-mini-info' },
-                el('div', { className: 'pair-mini-name', title: p.leg1.item.n }, `${p.c1.q1}x ${p.leg1.item.n}`),
-                el(
-                  'div',
-                  { className: 'pair-mini-sub' },
-                  `${money(p.leg1.m.marketBuyUsd)} → ${money(p.leg1.m.steamSellUsd || p.leg1.m.steamUsd)} (${fmtPct(p.leg1.m.leg1ProfitPct, true)})`
-                ),
-                el(
-                  'div',
-                  { className: 'vel-micro-row num' },
-                  el('span', { className: `vel-dot is-${p.leg1.vel.tier}` }),
-                  el('span', null, `${p.leg1.vel.shortLabel} • ${p.leg1.vel.volText}`)
-                )
-              )
-            ),
-            el(
-              'div',
-              { className: 'pair-mini-item' },
-              el(
-                'div',
-                { className: 'pair-mini-thumb', style: { '--rarity-color': p.leg2.item.rc || '#b0c3d9' } },
-                el('img', { src: buildImageUrl(p.leg2.item.img), alt: p.leg2.item.n, loading: 'lazy' })
-              ),
-              el(
-                'div',
-                { className: 'pair-mini-info' },
-                el('div', { className: 'pair-mini-name', title: p.leg2.item.n }, `${p.c1.q2}x ${p.leg2.item.n}`),
-                el(
-                  'div',
-                  { className: 'pair-mini-sub' },
-                  `${money(p.leg2.m.steamUsd)} → ${money(p.leg2.m.marketSellUsd)} (${fmtPct(p.leg2.m.leg2LossPct, false)} ${t('leg.lossWord').toLowerCase()})`
-                ),
-                el(
-                  'div',
-                  { className: 'vel-micro-row num' },
-                  el('span', { className: `vel-dot is-${p.leg2.vel.tier}` }),
-                  el('span', null, `${p.leg2.vel.shortLabel} • ${p.leg2.vel.volText}`)
-                )
-              )
-            )
-          ),
+          el('div', { className: 'strategy-leg' },
+            renderItem(p.leg1.item, p.c1.q1, p.leg1.m.steamSellUsd || p.leg1.m.steamUsd,
+              p.leg1.m.marketBuyUsd, p.leg1.vel, true),
+            renderItem(p.leg2.item, p.c1.q2, p.leg2.m.steamUsd, p.leg2.m.marketSellUsd, p.leg2.vel, false)),
           st.cautionNote
             ? el('div', { className: 'strategy-caution' }, `⏱ ${st.cautionNote}`)
             : null,

@@ -2012,20 +2012,105 @@
   }
 }
 
-.strategy-basket-card > .pill {
-  align-self: flex-start;
+.strategy-basket-card {
+  justify-content: start;
+}
+
+.strategy-profit {
+  font-size: 13.5px;
+}
+
+.strategy-basket-detail,
+.strategy-leg {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
 }
 
 .strategy-basket-detail {
-  display: grid;
-  gap: 6px;
-  overflow-wrap: anywhere;
-  font-size: 12px;
+  margin-bottom: auto;
 }
 
-.strategy-basket-line {
-  padding-inline-start: 8px;
-  border-inline-start: 2px solid var(--border-hair);
+.strategy-leg-title {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.strategy-item {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: start;
+  gap: 9px;
+  padding: 8px;
+  border: 1px solid var(--border-hair);
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface);
+}
+
+.strategy-item .strategy-item-image {
+  width: 56px;
+  height: 46px;
+}
+
+.strategy-item-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.strategy-item-body,
+.strategy-item-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.strategy-item-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.strategy-item-qty {
+  display: inline-block;
+  margin-inline-end: 5px;
+  color: var(--gold);
+}
+
+.strategy-item-quotes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.strategy-market-quote {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 3px 6px;
+  border-radius: var(--radius-xs);
+  color: var(--text-primary);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+.strategy-market-quote:hover,
+.strategy-market-quote:focus-visible {
+  background: var(--bg-inset);
+  color: var(--gold);
+  outline: 1px solid var(--gold);
+}
+
+.strategy-market-quote img {
+  border-radius: 4px;
+}
+
+.strategy-data-note {
+  color: var(--text-secondary);
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 
 .strategy-basket-card > .btn {
