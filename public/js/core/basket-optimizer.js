@@ -738,7 +738,7 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
     // Leg 1 pool
     const passCat = style === 'CASES' ? item.c === 'Case' : true;
     const passAnom = minSpeed === 'MODERATE' ? true : !m.isAnomalySpread;
-    if (passCat && passAnom && m.effBuy >= 0.35 && m.effBuy <= cap && m.leg1ProfitPct >= 2.0 && m.leg1ProfitPct <= 64) {
+    if (m.canRecommendSteamSale && passCat && passAnom && m.effBuy >= 0.35 && m.effBuy <= cap && m.leg1ProfitPct >= 2.0 && m.leg1ProfitPct <= 64) {
       const q1Est = Math.floor(cap / m.effBuy);
       const bookOk = !isCSFloat || q1Est <= Math.max(10, qty * 0.6);
       if (q1Est >= 1 && (requiredName || (q1Est <= effectiveMaxQ1 && bookOk))) {

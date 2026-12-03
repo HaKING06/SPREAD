@@ -1,0 +1,64 @@
+const DAY = 86400;
+const round2 = (value) => Math.round(value * 100) / 100;
+
+export function extractSteamPriceHistory(html, exactName, nowSec = Math.floor(Date.now() / 1000)) {
+  if (typeof html !== 'string' || !exactName) return null;
+  const key = ['market', 'pricehistory', 730, exactName];
+  const marker = '"queryKey":' + JSON.stringify(key);
+  let rows;
+  for (const escaped of [true, false]) {
+    const encode = (value) => escaped ? JSON.stringify(value).slice(1, -1) : value;
+    const boundary = encode('{"state":');
+    const token = encode(marker);
+    const index = html.indexOf(token);
+    if (index < 0) continue;
+    const start = html.lastIndexOf(boundary, index);
+    if (start < 0) continue;
+    try {
+      const fragment = html.slice(start, index + token.length);
+      const query = JSON.parse((escaped ? JSON.parse('"' + fragment + '"') : fragment) + '}');
+      const data = query.state?.data;
+      if (data?.ecurrency === 1 && Array.isArray(data.prices)) {
+        rows = data.prices;
+        break;
+      }
+    } catch {
+      // A changed hydration format must not fall back to another wear's rows.
+    }
+  }
+  if (!rows) return null;
+
+  const sales = rows
+    .map(({ time, price_median, purchases }) => ({ t: Number(time), p: Number(price_median), q: Number(purchases) }))
+    .filter(({ t, p, q }) => Number.isFinite(t) && t > 0 && t <= nowSec && Number.isFinite(p) && p > 0 && Number.isSafeInteger(q) && q > 0)
+    .sort((a, b) => a.t - b.t);
+  const last = sales.at(-1);
+  if (!last) return null;
+
+  const windows = [1, 7, 30].map((days) => sales.reduce((acc, { t, p, q }) => {
+    if (t >= nowSec - days * DAY) {
+      acc.qty += q;
+      acc.value += p * q;
+    }
+    return acc;
+  }, { qty: 0, value: 0 }));
+
+  const [daily, weekly, monthly] = windows;
+  return {
+    sold24h: daily.qty,
+    sold7d: weekly.qty,
+    sold30d: monthly.qty,
+    lastSaleUsd: round2(last.p),
+    lastSaleAgeH: Math.round((nowSec - last.t) / 3600),
+    avg7Usd: weekly.qty ? round2(weekly.value / weekly.qty) : 0,
+    avg30Usd: monthly.qty ? round2(monthly.value / monthly.qty) : 0,
+    recentSales: sales.slice(-4).map(({ t, p, q }) => ({ t, p: round2(p), q }))
+  };
+}
+
+export function calcRealisticSteamSell({ lastSaleUsd, avg7Usd, avg30Usd, sold7d, lowestAskUsd }) {
+  const references = [lastSaleUsd, sold7d >= 2 ? avg7Usd : avg30Usd].filter((value) => value > 0);
+  if (!references.length) return 0;
+  if (lowestAskUsd > 0) references.push(lowestAskUsd);
+  return round2(Math.min(...references));
+}

@@ -51,6 +51,7 @@ export function initCalculatorView(app) {
   let lastAdvisorResult = null;
   let lastSteamVerifyKey = '';
   let lastAdvisorVerifyKey = '';
+  const entryHistoryAttempts = new Map();
   let liveSteamMap = {};
 
   const advisorFilters = {
@@ -468,6 +469,11 @@ export function initCalculatorView(app) {
     return el(
       'div',
       { className: 'leg-steam-deck' },
+      found?.stHistoryScope === 'exact-usd' && st.stRealVal > 0 && activeSteamUsd > st.stRealVal * 1.12
+        ? el('div', { className: 'strategy-caution' }, tr
+          ? `Masadaki ${money(activeSteamUsd)} satış fiyatı, gerçekleşen satışlara dayalı ${money(st.stRealVal)} tahmininin üzerinde.`
+          : `The desk price of ${money(activeSteamUsd)} exceeds the ${money(st.stRealVal)} estimate from completed sales.`)
+        : null,
       presetBtns.length > 0 ? el('div', { className: 'steam-presets-row' }, presetBtns) : null,
       salesTape
     );
@@ -1183,6 +1189,19 @@ export function initCalculatorView(app) {
       matchMeta.textContent = `${advisor.strategies.length} ${t('adv.stratsCount')} • ${t('adv.maxLabel')} ${advisor.effectiveMaxQ1}`;
     }
 
+    const entryMarket = s.marketplace;
+    const now = Date.now();
+    const pendingEntries = advisor.unverifiedEntryNames.filter((name) =>
+      now - (entryHistoryAttempts.get(`${entryMarket}:${name}`) || 0) >= 15 * 60 * 1000);
+    if (pendingEntries.length) {
+      for (const name of pendingEntries) entryHistoryAttempts.set(`${entryMarket}:${name}`, now);
+      app.market.verifySteamLive(pendingEntries, app.items, entryMarket).then((records) => {
+        if (s.marketplace === entryMarket && Object.values(records).some((record) => record.historyScope === 'exact-usd')) {
+          renderAdvisorSection();
+        }
+      });
+    }
+
     // Async live volume + Steam histogram hydration for top displayed advisor items (marketplace-isolated!)
     const topAdvNames = [];
     for (const st of advisor.strategies.slice(0, 3)) {
@@ -1431,6 +1450,11 @@ export function initCalculatorView(app) {
               ? `${money(line.spentUsd)} → ${money(line.netSteamUsd)} (${fmtPct(line.m.leg1ProfitPct, true)})`
               : `${money(line.steamCostUsd)} → ${money(line.cashReturnUsd)} (${fmtPct(line.m.leg2LossPct, false)} ${t('leg.lossWord').toLowerCase()})`
           ),
+          isLeg1 && it.stHistoryScope === 'exact-usd' && it.stLast > 0
+            ? el('div', { className: 'basket-line-sub num' }, trNow
+              ? `Son Steam satışı ${money(it.stLast)} · 7g ${it.st7} satış`
+              : `Last Steam sale ${money(it.stLast)} · ${it.st7} sold in 7d`)
+            : null,
           el(
             'div',
             { className: 'vel-micro-row num' },

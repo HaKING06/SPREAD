@@ -1,5 +1,10 @@
 # Changelog
 
+## 12.0.1 - 2026-12-03
+
+- Match Steam history to the exact USD item and wear instead of reading adjacent series.
+- Verify high-premium gloves and knives before recommending their Steam sale. Reject thin histories with listings far above the last sale.
+
 ## 12.0.0 - 2026-12-03
 
 - Price single and basket routes with one execution stress model using recent Steam fills, verified asks and visible supply, cash-market spreads and recent CSFloat sales.

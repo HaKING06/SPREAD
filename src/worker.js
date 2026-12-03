@@ -1,3 +1,4 @@
+import { calcRealisticSteamSell, extractSteamPriceHistory } from './steam-history.js';
 /**
  * SPREAD (spread.haking.tr) — Cloudflare Worker + Static Assets Entry Point
  *
@@ -306,74 +307,6 @@ function parseSteamSummaryCount(htmlStr) {
   return Number.isFinite(v) ? v : 0;
 }
 
-function calcRealisticSteamSell({ lastSaleUsd = 0, avg7Usd = 0, avg30Usd = 0, sold7d = 0, lowestAskUsd = 0, buyOrderUsd = 0 }) {
-  if (lastSaleUsd <= 0 && avg7Usd <= 0 && avg30Usd <= 0) return 0;
-  const last = lastSaleUsd > 0 ? lastSaleUsd : avg7Usd || avg30Usd;
-  const a7 = avg7Usd > 0 ? avg7Usd : last;
-  let est = last;
-  if (sold7d >= 2) {
-    est = last < a7 ? last * 0.65 + a7 * 0.35 : Math.min(last, a7 * 1.03) * 0.35 + a7 * 0.65;
-  } else if (sold7d === 1) {
-    est = avg30Usd > 0 ? Math.min(last, last * 0.65 + avg30Usd * 0.35) : last;
-  } else if (avg30Usd > 0) {
-    est = last * 0.6 + avg30Usd * 0.4;
-  }
-  if (lowestAskUsd > 0) est = Math.min(est, lowestAskUsd);
-  if (buyOrderUsd > 0 && est < buyOrderUsd) {
-    est = lowestAskUsd > 0 ? Math.min(lowestAskUsd, buyOrderUsd * 1.01) : buyOrderUsd;
-  }
-  return round2(Math.max(0.03, est));
-}
-
-function extractSteamPriceHistory(html, exactMhn) {
-  if (!html || typeof html !== 'string' || !exactMhn) return null;
-  const jsonEscaped = JSON.stringify(exactMhn).slice(1, -1);
-  const doubleEsc = jsonEscaped.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  const markerEsc = `\\"queryKey\\":[\\"market\\",\\"pricehistory\\",730,\\"${doubleEsc}\\"]`;
-  const markerPlain = `"queryKey":["market","pricehistory",730,"${jsonEscaped}"]`;
-
-  let idx = html.indexOf(markerEsc);
-  let escaped = true;
-  if (idx < 0) {
-    idx = html.indexOf(markerPlain);
-    escaped = false;
-  }
-  if (idx < 0) return null;
-
-  const endIdx = html.lastIndexOf(']}', idx);
-  if (endIdx < 0) return null;
-  const slice = html.slice(Math.max(0, endIdx - 50000), endIdx + 1);
-  const unescaped = escaped ? slice.replace(/\\"/g, '"') : slice;
-
-  const re = /\{"time":(\d+),"price_median":([0-9.]+),"purchases":(\d+)\}/g;
-  const rows = [];
-  let m;
-  while ((m = re.exec(unescaped)) !== null) {
-    rows.push({ time: Number(m[1]), price: Number(m[2]), qty: Number(m[3]) });
-  }
-  if (rows.length === 0) return null;
-
-  const nowSec = Math.floor(Date.now() / 1000);
-  let sold24h = 0, sold7d = 0, sold30d = 0, sum7 = 0, sum30 = 0;
-  for (const r of rows) {
-    if (r.time >= nowSec - 86400) sold24h += r.qty;
-    if (r.time >= nowSec - 7 * 86400) { sold7d += r.qty; sum7 += r.price * r.qty; }
-    if (r.time >= nowSec - 30 * 86400) { sold30d += r.qty; sum30 += r.price * r.qty; }
-  }
-
-  const lastRow = rows[rows.length - 1];
-  return {
-    sold24h,
-    sold7d,
-    sold30d,
-    lastSaleUsd: round2(lastRow.price),
-    lastSaleAgeH: Math.max(0, Math.round((nowSec - lastRow.time) / 3600)),
-    avg7Usd: sold7d > 0 ? round2(sum7 / sold7d) : 0,
-    avg30Usd: sold30d > 0 ? round2(sum30 / sold30d) : 0,
-    recentSales: rows.slice(-4).map((r) => ({ t: r.time, p: round2(r.price), q: r.qty }))
-  };
-}
-
   async function fetchTextWithTimeout(url, timeoutMs = 7000) {
     const controller = new AbortController();
     const id = setTimeout(() => controller.abort(), timeoutMs);
@@ -387,7 +320,9 @@ function extractSteamPriceHistory(html, exactMhn) {
           Cookie: 'Steam_Language=english; timezoneOffset=0,0'
         }
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // Steam can return a valid hydrated sales series alongside an HTTP 500.
+      // Only extract exact USD history from the body and ignore other errors.
+      if (!res.ok && res.status !== 500) throw new Error(`HTTP ${res.status}`);
       return await res.text();
     } finally {
       clearTimeout(id);
@@ -422,7 +357,7 @@ function extractSteamPriceHistory(html, exactMhn) {
     const mkt = (url.searchParams.get('mkt') || 'CSFLOAT').toUpperCase() === 'YOUPIN' ? 'YOUPIN' : 'CSFLOAT';
     const cache = caches.default;
     const cacheSig = rawNames.map((n) => `${n}:${nidMap.get(n) || 0}`).join(';;');
-      const cacheKey = new Request(url.origin + `/api/steam-verify?v=7&mkt=${mkt}&k=` + encodeURIComponent(cacheSig), {
+      const cacheKey = new Request(url.origin + `/api/steam-verify?v=8&mkt=${mkt}&k=` + encodeURIComponent(cacheSig), {
         method: 'GET'
       });
 
@@ -435,7 +370,7 @@ function extractSteamPriceHistory(html, exactMhn) {
 
     const results = {};
       await Promise.allSettled(
-        rawNames.map(async (name, idx) => {
+        rawNames.map(async (name) => {
           const baseQueryName = stripPhaseSuffix(name);
           const enc = encodeURIComponent(baseQueryName);
           const nid = nidMap.get(name) || 0;
@@ -450,10 +385,7 @@ function extractSteamPriceHistory(html, exactMhn) {
                 4500
               )
               : Promise.resolve(null);
-          const stSalesTask =
-            idx < 3
-            ? fetchTextWithTimeout(`https://steamcommunity.com/market/listings/730/${enc}`, 7000)
-            : Promise.resolve(null);
+          const stSalesTask = fetchTextWithTimeout(`https://steamcommunity.com/market/listings/730/${enc}`, 7000);
           const cfTask =
             mkt === 'CSFLOAT'
               ? fetchJsonWithTimeout(`https://csfloat.com/api/v1/history/${enc}/graph`, 5000)
@@ -500,10 +432,11 @@ function extractSteamPriceHistory(html, exactMhn) {
             entry.live = true;
           }
           if (salesRes?.status === 'fulfilled' && typeof salesRes.value === 'string') {
-            const parsedHist = extractSteamPriceHistory(salesRes.value, baseQueryName);
+            const parsedHist = baseQueryName === name ? extractSteamPriceHistory(salesRes.value, name) : null;
             if (parsedHist) {
               entry.live = true;
               entry.histLive = true;
+              entry.historyScope = 'exact-usd';
               entry.sold24hChecked = true;
               entry.volume24h = parsedHist.sold24h;
               entry.sold7d = Math.max(parsedHist.sold7d, parsedHist.sold24h);
@@ -534,13 +467,14 @@ function extractSteamPriceHistory(html, exactMhn) {
         })
       );
 
+      const historyTtl = Object.values(results).every((item) => item.histLive) ? STEAM_CACHE_TTL : 60;
       const response = new Response(
         JSON.stringify({ ok: true, updatedAt: new Date().toISOString(), items: results }),
         {
           status: 200,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': `public, max-age=${STEAM_CACHE_TTL}, s-maxage=${STEAM_CACHE_TTL}`,
+            'Cache-Control': `public, max-age=${historyTtl}, s-maxage=${historyTtl}`,
             'X-Content-Type-Options': 'nosniff'
           }
         }

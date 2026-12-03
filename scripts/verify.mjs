@@ -5,6 +5,8 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { calcRealisticSteamSell, extractSteamPriceHistory } from '../src/steam-history.js';
+import { MarketService } from '../public/js/services/market-api.js';
 import { evaluateExecutionStress } from '../public/js/core/execution-stress.js';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -350,6 +352,41 @@ async function main() {
       pass('Execution stress uses fresh evidence, reprices whole units and carries loss through the simulation.');
     } else {
       fail(`Execution stress invariant failed: ${JSON.stringify({ stress, stale, sim })}`);
+    }
+  }
+
+  {
+    const now = Math.floor(Date.now() / 1000);
+    const vice = '★ Sport Gloves | Vice (Minimal Wear)';
+    const makeQuery = (name, price, qty, currency = 1) => ({
+      state: { data: { ecurrency: currency, prices: [{ time: now - 4 * 86400, price_median: price, purchases: qty }] } },
+      queryKey: ['market', 'pricehistory', 730, name]
+    });
+    const html = JSON.stringify(JSON.stringify([
+      makeQuery('★ Sport Gloves | Vice (Field-Tested)', 389, 24),
+      makeQuery(vice, 1050, 1),
+      makeQuery('★ Sport Gloves | Vice (Battle-Scarred)', 260, 41)
+    ]));
+    const hist = extractSteamPriceHistory(html, vice, now);
+    const item = { n: vice, c: 'Gloves', s: 1422.11, s7: 1455.74, s30: 1467.33, cf: 815.27, cfo: 800, q: 296, v7: 6 };
+    const opts = { marketplace: 'CSFLOAT', conservativeSteamPrice: true, steamFeeMode: 'EXACT_VALVE' };
+    const unsupported = evaluateItemMetrics(item, opts);
+    const market = new MarketService();
+    const clearing = hist && calcRealisticSteamSell({ ...hist, lowestAskUsd: 1422.11, buyOrderUsd: 1260 });
+    market.steamLiveCache.set(`CSFLOAT:${vice}`, {
+      fetchedAt: Date.now(), expiresAt: Date.now() + 60000,
+      record: { live: true, histLive: true, historyScope: 'exact-usd', ...hist, realisticSellUsd: clearing }
+    });
+    await market.verifySteamLive([vice], [item], 'CSFLOAT');
+    const verified = evaluateItemMetrics(item, opts);
+    const wrongCurrency = extractSteamPriceHistory(JSON.stringify(makeQuery(vice, 1000, 1, 3)), vice, now);
+    const wrongWear = extractSteamPriceHistory(html, '★ Sport Gloves | Vice (Well-Worn)', now);
+    if (hist?.sold7d === 1 && hist.lastSaleUsd === 1050 && clearing === 1050
+      && !unsupported.canRecommendSteamSale && verified.steamSellUsd === 1050
+      && verified.hasExactRecentSteamSale && !verified.canRecommendSteamSale && !wrongCurrency && !wrongWear) {
+      pass('Vice Minimal Wear uses the exact USD sale; the sparse ask premium stays out of recommendations.');
+    } else {
+      fail(`Steam exact-history and rare-entry guard failed: ${JSON.stringify({ hist, clearing, unsupported: unsupported.canRecommendSteamSale, verified: verified.steamSellUsd, eligible: verified.canRecommendSteamSale })}`);
     }
   }
 

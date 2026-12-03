@@ -9,7 +9,7 @@ const VERIFY_RETRY_MS = 60 * 1000;
 const VERIFIED_STEAM_FIELDS = [
   'st24', 'st24Checked', 'stHist', 'st7', 'st30', 'stLast', 'stLastH',
   'stAvg7', 'stAvg30', 'stReal', 'stSales', 'stMed', 'stBuyOrd',
-  'stSellOrd', 'stSellCnt', 'stBuyCnt', 'stVerifiedAt', 'stAskVerifiedAt'
+  'stHistoryScope', 'stSellOrd', 'stSellCnt', 'stBuyCnt', 'stVerifiedAt', 'stAskVerifiedAt'
 ];
 
 async function fetchJsonSafe(url, timeoutMs = 12000) {
@@ -90,6 +90,7 @@ function mergeCatalogAndPrices(catalogItems, priceMap, customItems = []) {
       st24: Number(p.st24) || 0,
       st24Checked: Boolean(p.st24Checked),
       stHist: Boolean(p.stHist),
+      stHistoryScope: p.stHistoryScope || null,
       stVerifiedAt: Number(p.stVerifiedAt) || 0,
       stAskVerifiedAt: Number(p.stAskVerifiedAt) || 0,
       st7: Number(p.st7) || 0,
@@ -207,7 +208,7 @@ export class MarketService {
           params.push(`name=${encodeURIComponent(n)}`);
           params.push(`nid=${Number(refIt?.nid) || 0}`);
         }
-        const res = await fetchJsonSafe(`/api/steam-verify?mkt=${mkt}&${params.join('&')}`, 9000);
+        const res = await fetchJsonSafe(`/api/steam-verify?v=8&mkt=${mkt}&${params.join('&')}`, 9000);
         if (res?.ok && res.items) {
           for (const [k, v] of Object.entries(res.items)) {
             const fetchedAt = Date.parse(res.updatedAt) || Date.now();
@@ -233,7 +234,7 @@ export class MarketService {
             ? prevRef.stSales.reduce((acc, r) => acc + (Number(r?.t) >= nowSec - 86400 ? Math.max(1, Number(r?.q) || 1) : 0), 0)
             : 0;
           const hasValidHist =
-            Boolean(rec.histLive) &&
+            rec.histLive && rec.historyScope === 'exact-usd' &&
             (Number(rec.sold30d) > 0 || (Array.isArray(rec.recentSales) && rec.recentSales.length > 0));
           const liveVol24 = Number(rec.volume24h);
           const canApply24 =
@@ -249,6 +250,7 @@ export class MarketService {
             ...(hasValidHist
               ? {
                 stHist: true,
+                stHistoryScope: rec.historyScope,
                 stVerifiedAt: entry.fetchedAt,
                 st7: Math.max(Number(rec.sold7d) || 0, Number(rec.volume24h) || 0),
                 st30: Math.max(Number(rec.sold30d) || 0, Number(rec.sold7d) || 0),

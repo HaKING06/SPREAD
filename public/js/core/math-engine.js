@@ -521,21 +521,21 @@ export function evaluateItemMetrics(item, opts) {
   // estimates and must not undercut a recent execution quote.
   const currentAsk = hasCurrentSteamAsk(item) ? Number(item.stSellOrd) : 0;
 
-  // V11 Realistic Steam Clearing Price (Leg 1 Sell Baseline):
-  // Never assume Leg 1 clears at a phantom lowest Ask ($880) when actual recent Steam sales cleared at $811–$856!
-  const hasRealSteamSales = Boolean(item.stHist) && Number(item.stReal) > 0;
   const stReal = Number(item.stReal) || 0;
   const stLast = Number(item.stLast) || 0;
-  const steamAskUsd = Number(item.stSellOrd) > 0 ? Number(item.stSellOrd) : steamRaw;
-  const steamSellUsd = hasRealSteamSales
-    ? conservativeSteamPrice
-      ? Math.min(steamUsd > 0 ? steamUsd : stReal, stReal)
-      : stReal
+  const steamAskUsd = currentAsk || Number(item.stSellOrd) || steamRaw;
+  const hasRealSteamSales = Boolean(item.stHist) && stReal > 0;
+  const lastTrade = Array.isArray(item.stSales) ? item.stSales.at(-1) : null;
+  const tradeAge = Date.now() - Number(lastTrade?.t) * 1000;
+  const hasExactRecentSteamSale = item.stHistoryScope === 'exact-usd'
+    && tradeAge >= 0 && tradeAge <= 7 * 86400000 && lastTrade?.p > 0;
+  const saleBaseline = hasExactRecentSteamSale ? Math.min(stReal || stLast || lastTrade.p, lastTrade.p) : stReal;
+  const steamSellUsd = saleBaseline > 0 && hasRealSteamSales
+    ? Math.min(saleBaseline, currentAsk || Infinity, conservativeSteamPrice ? steamUsd || Infinity : Infinity)
     : steamUsd;
-  const askOverSalePct =
-    hasRealSteamSales && steamAskUsd > stReal
-      ? Math.round(((steamAskUsd - stReal) / stReal) * 1000) / 10
-      : 0;
+  const askOverSalePct = hasRealSteamSales && steamAskUsd > saleBaseline
+    ? Math.round((steamAskUsd / saleBaseline - 1) * 1000) / 10
+    : 0;
 
   const marketBuyUsd = marketplace === 'YOUPIN' ? Number(item.yp) || 0 : Number(item.cf) || 0;
   const cashBidUsd = Number(marketplace === 'YOUPIN' ? item.ypo : item.cfo) || 0;
@@ -565,6 +565,15 @@ export function evaluateItemMetrics(item, opts) {
   const netSteam = calcNetSteamUsd(steamSellUsd, steamFeeMode, steamCustomFeePct);
   const m1 = effBuy > 0 && netSteam > 0 ? netSteam / effBuy : 0;
   const leg1ProfitPct = m1 > 0 ? (m1 - 1) * 100 : -100;
+
+  const expensiveRareItem = effBuy >= 250 && (item.c === 'Knives' || item.c === 'Gloves');
+  const unverifiedMarkup = expensiveRareItem
+    ? calcNetSteamUsd(steamAskUsd, steamFeeMode, steamCustomFeePct) / effBuy - 1
+    : 0;
+  const needsSteamSaleVerification = unverifiedMarkup > 0.25 && !hasExactRecentSteamSale;
+  const sparseAskPremium = expensiveRareItem && hasExactRecentSteamSale
+    && Number(item.st7) <= 2 && steamAskUsd >= Number(lastTrade.p) * 1.25;
+  const canRecommendSteamSale = !needsSteamSaleVerification && !sparseAskPremium;
 
   const netSell = calcNetSellUsd(marketSellUsd, sellFeePct, withdrawFeePct);
   const m2 = steamUsd > 0 && netSell > 0 ? netSell / steamUsd : 0;
@@ -606,6 +615,9 @@ export function evaluateItemMetrics(item, opts) {
     stReal,
     askOverSalePct,
     hasRealSteamSales,
+    hasExactRecentSteamSale,
+    needsSteamSaleVerification,
+    canRecommendSteamSale,
     marketBuyUsd,
     marketSellUsd,
     buff163Usd,
@@ -1120,6 +1132,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
         : tier.defaultMaxQ1;
 
   const leg1Pool = [];
+  const unverifiedEntries = [];
   const leg2Pool = [];
 
   for (const item of items) {
@@ -1141,7 +1154,11 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     // Leg 1 eligibility (V3: allows deep-book structural spreads & liquid 1-3x knives/gloves in FAST mode!)
     const passCategoryL1 = style === 'CASES' ? item.c === 'Case' : true;
     const passAnomalyL1 = minSpeed === 'MODERATE' ? true : !m.isAnomalySpread;
+    if (passCategoryL1 && m.needsSteamSaleVerification && m.effBuy <= cap) {
+      unverifiedEntries.push({ name: item.n, premium: m.leg1ProfitPct });
+    }
     if (
+      m.canRecommendSteamSale &&
       passCategoryL1 &&
       passAnomalyL1 &&
       m.effBuy >= 0.25 &&
@@ -1191,7 +1208,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
       if (cleanOnly && (item.st || item.sv || item.c === 'Capsule')) continue;
       if (style === 'CASES' && item.c !== 'Case') continue;
       const m = evaluateItemMetrics(item, opts);
-      if (!m.hasValidMarket || m.isSpiky || m.velocity.tier === 'D') continue;
+      if (!m.canRecommendSteamSale || !m.hasValidMarket || m.isSpiky || m.velocity.tier === 'D') continue;
       const q1Est = m.effBuy > 0 ? Math.floor(cap / m.effBuy) : 0;
       if (q1Est >= 1 && q1Est <= effectiveMaxQ1 && m.leg1ProfitPct >= 0.5 && m.leg1ProfitPct <= 58) {
         if (!leg1Pool.some((x) => x.item.n === item.n)) {
@@ -1662,6 +1679,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     effectiveMaxQ1,
     totalCandidates: evaluatedPairs.length,
     strategies: finalStrategies,
+    unverifiedEntryNames: unverifiedEntries.sort((a, b) => b.premium - a.premium).slice(0, 4).map(({ name }) => name),
     agentBrief,
     bestBenchmark: agentBrief?.pair || finalStrategies[0]?.pair || null
   };
