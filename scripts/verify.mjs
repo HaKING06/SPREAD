@@ -338,6 +338,20 @@ async function main() {
     };
     const autoBasket800 = optimizeMultiItemBasket(mergedSample, opts800, 800, { buyCount: 0, sellCount: 0 });
     const split1x3 = optimizeMultiItemBasket(mergedSample, opts800, 800, { buyCount: 1, sellCount: 3 });
+    const anchor = split1x3?.plan?.leg1Lines[0]?.item.n;
+    const excluded = split1x3?.plan?.leg2Lines[0]?.item.n;
+    const strategyBasket = optimizeMultiItemBasket(mergedSample, opts800, 800, {
+      requiredLeg1Name: anchor, excludedExitNames: [excluded], buyCount: 1, sellCount: 2
+    })?.plan;
+    if (strategyBasket?.k1 === 1 && strategyBasket.k2 === 2
+      && strategyBasket.leg1Lines[0].item.n === anchor
+      && strategyBasket.leg2Lines.every((line) => line.item.n !== excluded)
+      && strategyBasket.leg1Lines.reduce((sum, line) => sum + line.spentUsd + line.slippageUsd, 0) <= 800
+      && strategyBasket.stressProfitUsd < strategyBasket.slippageAdjProfitUsd) {
+      pass('Strategy basket preserves the requested entry, exit count and cash reserve while replacing the excluded exit.');
+    } else {
+      fail('Strategy basket did not preserve its entry, exit count, cash reserve or stress calculation.');
+    }
     const autoOk =
       autoBasket800?.plan &&
       autoBasket800.plan.netProfitUsd > 200 &&

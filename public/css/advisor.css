@@ -363,6 +363,7 @@
 }
 
 .strategy-card {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -387,6 +388,7 @@
 
 .strategy-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -406,6 +408,7 @@
 
 .strategy-meta-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -1947,7 +1950,7 @@
 /* Responsive Breakpoints (Kept Last to Override Desktop Rules Cleanly) */
 @media (max-width: 1080px) {
   .strategies-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .onboarding-steps {
@@ -2007,4 +2010,25 @@
     grid-template-columns: 1fr;
     gap: 6px;
   }
+}
+
+.strategy-basket-card > .pill {
+  align-self: flex-start;
+}
+
+.strategy-basket-detail {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.strategy-basket-line {
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--border-hair);
+}
+
+.strategy-basket-card > .btn {
+  min-height: 44px;
+  white-space: normal;
 }

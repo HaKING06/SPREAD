@@ -154,10 +154,10 @@ export class MarketService {
         mergedPrices[k] = {
           ...prev,
           ...val,
-          ...(prev.stVerifiedAt > 0
+          ...(prev.stVerifiedAt > 0 && Date.now() - prev.stVerifiedAt < VERIFY_TTL_MS
             ? Object.fromEntries(VERIFIED_STEAM_FIELDS.map((field) => [field, prev[field]]))
             : {}),
-          sEst: val.sEst || 0,
+          sEst: val.sEst ?? (val.s > 0 ? 0 : prev.sEst) ?? 0,
           b: val.b || prev.b || 0,
           bo: val.bo || prev.bo || 0,
           v24: val.v24 || prev.v24 || 0,

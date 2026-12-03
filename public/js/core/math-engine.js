@@ -1125,7 +1125,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
   const leg2Pool = [];
 
   for (const item of items) {
-    if (item.sEst) continue;
+    if (item.sEst || item.isCustom) continue;
     const qty = Number(item.q) || 0;
     if (isCSFloat && qty < 12) continue;
 
@@ -1189,7 +1189,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
   // Gentle fallback for strict narrow filter combos
   if (leg1Pool.length < 2) {
     for (const item of items) {
-      if (item.sEst) continue;
+      if (item.sEst || item.isCustom) continue;
       if (cleanOnly && (item.st || item.sv || item.c === 'Capsule')) continue;
       if (style === 'CASES' && item.c !== 'Case') continue;
       const m = evaluateItemMetrics(item, opts);
@@ -1205,7 +1205,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
 
   if (leg2Pool.length < 3) {
     for (const item of items) {
-      if (item.sEst || item.isGem || item.phPrem) continue;
+      if (item.sEst || item.isCustom || item.isGem || item.phPrem) continue;
       if (cleanOnly && (item.st || item.sv || item.c === 'Capsule')) continue;
       const m = evaluateItemMetrics(item, opts);
       if (!m.hasValidMarket || m.isSpiky || m.velocity.tier === 'D') continue;

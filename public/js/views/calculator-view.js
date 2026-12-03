@@ -1258,6 +1258,7 @@ export function initCalculatorView(app) {
           ...advisorFilters,
           buyCount: splitActive ? Number(s.splitBuyCount) || 0 : 0,
           sellCount: splitActive ? Number(s.splitSellCount) || 0 : 0,
+          requireMulti: true,
           anchorLeg1Name: ap?.leg1?.item?.n || ''
         })
         : null;
@@ -1520,11 +1521,11 @@ export function initCalculatorView(app) {
             ? `Günde +%${pl.roiPerDay.toFixed(2)} (~${pl.minDays}–${pl.maxDays}G)`
             : `+${pl.roiPerDay.toFixed(2)}%/day (~${pl.minDays}–${pl.maxDays}d)`,
           trNow
-            ? `Anında Taban: ${money(pl.instantFloorProfitUsd, true)}`
-            : `Instant Floor: ${money(pl.instantFloorProfitUsd, true)}`,
+            ? `Anında Taban: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))}`
+            : `Instant Floor: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))}`,
           trNow
-            ? `Kötü Hafta (%10): ${money(pl.risk.downside10ProfitUsd, true)}`
-            : `10% Stress Case: ${money(pl.risk.downside10ProfitUsd, true)}`,
+            ? `Fiyat stresi: ${money(pl.stressProfitUsd, true)}`
+            : `Price stress: ${money(pl.stressProfitUsd, true)}`,
           trNow
             ? `Aktif Sermaye: %${pl.deployedCashPct.toFixed(0)} • Steam %${pl.steamUsedPct.toFixed(0)}`
             : `Cash Deployed: ${pl.deployedCashPct.toFixed(0)}% • Steam ${pl.steamUsedPct.toFixed(0)}%`,
@@ -1681,7 +1682,7 @@ export function initCalculatorView(app) {
                   onClick: () => {
                     const linesTxt = [
                       `SPREAD Smart Basket (${money(s.capitalUsd)} • ${pl.k1} -> ${pl.k2})`,
-                      `Est. Profit: ${money(pl.netProfitUsd, true)} (${fmtPct(pl.netRoiPct, true)}) | Floor: ${money(pl.instantFloorProfitUsd, true)} | PoP: ${pl.risk.popPct}%`,
+                      `Est. Profit: ${money(pl.netProfitUsd, true)} (${fmtPct(pl.netRoiPct, true)}) | Floor: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))} | PoP: ${pl.risk.popPct}%`,
                       '',
                       `[1] BUY (${mkt.name} -> Steam):`,
                       ...pl.leg1Lines.map((l) => `- ${l.qty}x ${l.item.n} @ ${money(l.unitBuyUsd)} = ${money(l.spentUsd)} -> Steam Net ${money(l.netSteamUsd)}`),
@@ -2001,7 +2002,107 @@ export function initCalculatorView(app) {
       const tr = isTr();
       for (const st of advisor.strategies) {
         const p = st.pair;
+        if (splitActive) {
+          const filters = {
+            ...advisorFilters,
+            style: st.id === 'LIQUID_CASES' ? 'CASES' : advisorFilters.style,
+            minSpeed: st.id === 'ULTRA_FAST' || advisorFilters.style === 'FAST' ? 'ULTRA' : advisorFilters.minSpeed,
+            buyCount: Number(s.splitBuyCount) || 0,
+            sellCount: Number(s.splitSellCount) || 0,
+            requiredLeg1Name: p.leg1.item.n,
+            totalBuyQtyLimit: st.id === 'LOW_QTY_STRIKE' ? 10 : undefined
+          };
+          const initial = optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, filters)?.plan;
+          const detail = el('div', { className: 'strategy-basket-detail', 'aria-live': 'polite' });
+          const apply = el('button', { type: 'button', className: 'btn btn-sm btn-primary' }, t('adv.apply'));
+          let selected = initial;
+          let alternative;
+          const swap = el('button', {
+            type: 'button',
+            className: 'btn btn-sm',
+            onClick: () => {
+              if (alternative === undefined) {
+                alternative = optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, {
+                  ...filters,
+                  excludedExitNames: initial.leg2Lines.map((line) => line.item.n)
+                })?.plan || null;
+              }
+              if (alternative) selected = selected === initial ? alternative : initial;
+              updateBasketCard();
+            }
+          }, tr ? 'En iyi alternatif çıkışı göster' : 'Show best alternative exit');
+          const card = el('div', { className: 'strategy-card strategy-basket-card' },
+            el('span', { className: `pill ${st.id === 'LIQUID_CASES' ? 'pill-mint' : 'pill-muted'}` }, st.tag),
+            el('h4', { className: 'strategy-card-title' }, st.id === 'ULTRA_FAST'
+              ? (tr ? 'Likit Ürünlerle Hızlı Çıkış' : 'Fast Exit with Liquid Items')
+              : st.title),
+            detail
+          );
+
+          const updateBasketCard = () => {
+            clearNode(detail);
+            if (!selected) {
+              detail.textContent = tr ? 'Bu strateji için filtrelere uyan sepet bulunamadı.' : 'No basket fits this strategy and its filters.';
+              return;
+            }
+            const active = [1, 2].every((leg) => {
+              const rows = s.activeBasket?.[`leg${leg}`];
+              const lines = selected[`leg${leg}Lines`];
+              return rows?.length === lines.length && lines.every((line) => rows.some((row) =>
+                row.name === line.item.n && row.qty === line.qty && row.steamUsd === line.unitSteamUsd
+                && row.marketUsd === (leg === 1 ? line.unitBuyUsd : line.unitSellUsd)
+              ));
+            });
+            card.classList.toggle('is-selected', active);
+            apply.classList.toggle('btn-mint', active);
+            apply.classList.toggle('btn-primary', !active);
+            apply.textContent = active ? t('adv.active') : t('adv.apply');
+            swap.textContent = selected === initial
+              ? tr ? 'En iyi alternatif çıkışı göster' : 'Show best alternative exit'
+              : tr ? 'İlk teklifi göster' : 'Show original offer';
+            detail.append(
+              el('strong', { className: 'num txt-mint' },
+                `${tr ? 'Tahmini net kâr' : 'Est. net profit'} ${money(selected.slippageAdjProfitUsd, true)} (${fmtPct(selected.slippageAdjRoiPct, true)})`),
+              el('div', { className: 'strategy-meta-strip num' },
+                `${tr ? 'Fiyat stresi' : 'Price stress'} ${money(selected.stressProfitUsd, true)} · ~${selected.minDays}–${selected.maxDays}${tr ? 'G' : 'D'}`)
+            );
+            if (selected.leftoverSteamUsd > 0) detail.append(el('div', { className: 'txt-muted num' },
+              `${tr ? 'Kâra değerlemesi dahil Steam bakiyesi' : 'Steam balance valued in estimated profit'} ${money(selected.leftoverSteamUsd)}`));
+            const estimatedAsk = selected.leg2Lines.some(({ item }) => {
+              const age = Date.now() - Number(item.stAskVerifiedAt);
+              return !(age >= 0 && age < 15 * 60 * 1000 && item.stSellOrd > 0);
+            });
+            const dataNote = app.market.sourceMode === 'snapshot'
+              ? tr ? 'Piyasa anlık görüntüsünden hesaplandı.' : 'Calculated from the market snapshot.'
+              : tr ? 'Piyasa fiyatları değişebilir.' : 'Market quotes may change.';
+            detail.append(el('div', { className: 'txt-muted' }, estimatedAsk
+              ? `${dataNote} ${tr ? 'Steam alışında referans fiyat var.' : 'Steam purchases include a reference price.'}`
+              : dataNote));
+            for (const [isBuy, lines] of [[true, selected.leg1Lines], [false, selected.leg2Lines]]) {
+              detail.append(el('strong', null, isBuy ? (tr ? "Alım → Steam'de sat" : 'Buy → sell on Steam') : (tr ? 'Steam → nakde dön' : 'Steam → cash out')));
+              for (const line of lines) {
+                detail.append(el('div', { className: 'strategy-basket-line' },
+                  `${line.qty}× ${line.item.n}`,
+                  el('div', { className: 'txt-muted num' }, isBuy
+                    ? `${money(line.unitBuyUsd)} → ${money(line.unitSteamUsd)}`
+                    : `${money(line.unitSteamUsd)} → ${money(line.unitSellUsd)}`)
+                ));
+              }
+            }
+            if (alternative === null) detail.append(el('div', { className: 'txt-muted' },
+              tr ? 'Aynı filtrelere uyan farklı bir çıkış bulunamadı.' : 'No different exit fits the same filters.'));
+          };
+
+          updateBasketCard();
+          if (initial) {
+            apply.addEventListener('click', () => app.applyBasket(selected));
+            card.append(swap, apply);
+          }
+          strategiesGrid.appendChild(card);
+          continue;
+        }
         const isCurrent =
+          !s.activeBasket &&
           s.leg1.name.toLowerCase() === p.leg1.item.n.toLowerCase() &&
           s.leg2.name.toLowerCase() === p.leg2.item.n.toLowerCase();
         const confCls = p.confidenceScore >= 85 ? 'txt-mint' : p.confidenceScore >= 70 ? 'txt-gold' : 'txt-amber';

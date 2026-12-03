@@ -420,8 +420,8 @@ class SpreadApp {
       actualEndUsd: null,
       actualProfitUsd: null,
       note: tr
-        ? `Sepet Planı (${plan.k1} Al → ${plan.k2} Sat) • PoP %${plan.risk.popPct} • Taban +$${plan.instantFloorProfitUsd.toFixed(0)}`
-        : `Basket Plan (${plan.k1} Buy → ${plan.k2} Sell) • PoP ${plan.risk.popPct}% • Floor +$${plan.instantFloorProfitUsd.toFixed(0)}`,
+        ? `Sepet Planı (${plan.k1} Al → ${plan.k2} Sat) • PoP %${plan.risk.popPct} • Taban ${plan.instantFloorProfitUsd == null ? '—' : '$' + plan.instantFloorProfitUsd.toFixed(0)}`
+        : `Basket Plan (${plan.k1} Buy → ${plan.k2} Sell) • PoP ${plan.risk.popPct}% • Floor ${plan.instantFloorProfitUsd == null ? '—' : '$' + plan.instantFloorProfitUsd.toFixed(0)}`,
       phase: 1,
       phaseStartedAt: nowIso,
       cycleStartedAt: nowIso,

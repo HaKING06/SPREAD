@@ -1,5 +1,11 @@
 # Changelog
 
+## 11.5.0 - 2026-12-03
+
+- Apply editable baskets from every strategy card and compare alternative exits with the same filters.
+- Reserve cash for estimated entry slippage and rank baskets with two-leg price stress.
+- Show an instant-exit estimate only when every exit item has a cash-market bid.
+
 ## 11.4.0 - 2026-11-27
 
 - Rank single strategies using an adverse two-leg price scenario, including whole-unit exit sizing and a cash reserve.
