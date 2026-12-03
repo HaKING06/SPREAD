@@ -1,3 +1,4 @@
+import { evaluateExecutionStress, hasCurrentSteamAsk } from './execution-stress.js';
 /**
  * SPREAD (spread.haking.tr) — Quantitative CS2 Arbitrage, Sales Velocity & Confidence Engine
  *
@@ -518,10 +519,7 @@ export function evaluateItemMetrics(item, opts) {
 
   // An observed ask is the purchase quote. Historical averages are fallback
   // estimates and must not undercut a recent execution quote.
-  const verifiedAgeMs = Date.now() - Number(item.stAskVerifiedAt);
-  const currentAsk = verifiedAgeMs >= 0 && verifiedAgeMs < 15 * 60 * 1000
-    ? Number(item.stSellOrd) || 0
-    : 0;
+  const currentAsk = hasCurrentSteamAsk(item) ? Number(item.stSellOrd) : 0;
 
   // V11 Realistic Steam Clearing Price (Leg 1 Sell Baseline):
   // Never assume Leg 1 clears at a phantom lowest Ask ($880) when actual recent Steam sales cleared at $811–$856!
@@ -1290,22 +1288,17 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
         : null;
       const instantFloorRoi = instantFloorProfit === null ? null : instantFloorProfit / cap * 100;
 
-      // Reprice both legs together and again size the exit in whole units.
-      // These are stress assumptions, independent of the quoted bid.
-      const steamSaleShock = l1.item.stHist ? 0.05 : 0.08;
-      const steamPurchaseShock = 0.04;
-      const cashSaleShock = opts.useBuyOrderForLeg2 ? 0.04 : 0.06;
-      const stressedSteam = c1.q1 * calcNetSteamUsd(
-        (l1.m.steamSellUsd || l1.m.steamUsd) * (1 - steamSaleShock),
-        opts.steamFeeMode,
-        opts.steamCustomFeePct
-      );
-      const stressedSteamBuy = l2.m.steamUsd * (1 + steamPurchaseShock);
-      const stressedQty = Math.min(c1.q2, Math.floor(stressedSteam / stressedSteamBuy));
-      const stressedResidual = stressedSteam - stressedQty * stressedSteamBuy;
-      const stressedNetCash = l2.m.netSell * (1 - cashSaleShock);
-      const stressCashUsd = c1.cashLeftAfterLeg1 - buyReserve + stressedQty * stressedNetCash;
-      const stressProfitUsd = stressCashUsd + stressedResidual * stressedNetCash / stressedSteamBuy - cap;
+      const execution = evaluateExecutionStress({
+        entryLines: [{ item: l1.item, qty: c1.q1, unitSteamUsd: l1.m.steamSellUsd || l1.m.steamUsd, spentUsd: c1.spentM1 }],
+        exitLines: [{ item: l2.item, qty: c1.q2, unitSteamUsd: l2.m.steamUsd, unitSellUsd: l2.m.marketSellUsd, unitNetSellUsd: l2.m.netSell }],
+        capitalUsd: cap,
+        idleCashUsd: c1.cashLeftAfterLeg1,
+        buyReserveUsd: buyReserve,
+        marketplace: opts.marketplace,
+        useBuyOrderForLeg2: opts.useBuyOrderForLeg2,
+        netSteam: (price) => calcNetSteamUsd(price, opts.steamFeeMode, opts.steamCustomFeePct)
+      });
+      const stressProfitUsd = execution.profitUsd;
       const stressRoiPct = stressProfitUsd / cap * 100;
 
       const roiPer14d = slippageAdjRoi * (14 / Math.max(14, avgDays));
@@ -1373,8 +1366,9 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
         slippageAdjProfit,
         slippageAdjRoi,
         stressProfitUsd,
-        stressCashUsd,
-        stressedQty,
+        stressCashUsd: execution.cashUsd,
+        stressedQty: execution.exitQty,
+        execution,
         instantFloorProfit,
         instantFloorRoi,
         roiPer14d,

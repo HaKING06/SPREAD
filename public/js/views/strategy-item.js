@@ -1,36 +1,11 @@
-import { buildImageUrl, steamMarketUrl } from '../core/config.js';
+import { buildImageUrl } from '../core/config.js';
 import { el } from '../core/security.js';
-
-const STEAM_ICON = '/assets/brand/steam.png';
-const CSFLOAT_ICON = '/assets/brand/csfloat.png';
+import { marketLink, STEAM_MARKET } from './market-link.js';
 
 export function renderStrategyItem({ item, qty, steamUsd, marketUsd, velocity }, { entry, market, money, tr }) {
-  const steam = {
-    name: 'Steam',
-    icon: STEAM_ICON,
-    url: steamMarketUrl(item.n, item),
-    price: steamUsd
-  };
-  const cash = {
-    name: market.name,
-    icon: market.id === 'CSFLOAT' ? CSFLOAT_ICON : null,
-    url: market.searchUrl(item.n, item),
-    price: marketUsd
-  };
-  const quotes = (entry ? [cash, steam] : [steam, cash]).map(({ name, icon, url, price }) => {
-    const formatted = money(price);
-    const label = tr
-      ? `${item.n} · ${name} · ${formatted} · Canlı ilanları aç (yeni sekme)`
-      : `${item.n} · ${name} · ${formatted} · Open live listings (new tab)`;
-    return el('a', {
-      className: 'strategy-market-quote num',
-      href: url,
-      target: '_blank',
-      rel: 'noopener noreferrer',
-      title: label,
-      'aria-label': label
-    }, icon ? el('img', { src: icon, alt: '', width: 17, height: 17 }) : name, el('span', null, formatted));
-  });
+  const steam = marketLink(STEAM_MARKET, item.n, item, { price: money(steamUsd), tr });
+  const cash = marketLink(market, item.n, item, { price: money(marketUsd), tr });
+  const quotes = entry ? [cash, steam] : [steam, cash];
 
   return el('div', { className: 'strategy-item' },
     el('div', { className: 'strategy-item-image pair-mini-thumb', style: { '--rarity-color': item.rc || '#b0c3d9' } },

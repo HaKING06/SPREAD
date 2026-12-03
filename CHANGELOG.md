@@ -1,5 +1,11 @@
 # Changelog
 
+## 12.0.0 - 2026-12-03
+
+- Price single and basket routes with one execution stress model using recent Steam fills, verified asks and visible supply, cash-market spreads and recent CSFloat sales.
+- Separate modeled cash proceeds from residual Steam wallet value, show price evidence coverage, and include execution stress in the simulation without assuming current bids guarantee a future exit.
+- Use shared market-logo links in Agent plans, desk previews, basket rows and the scanner.
+
 ## 11.6.0 - 2026-12-03
 
 - Restore colored strategy badges, item artwork and liquidity details in basket cards.

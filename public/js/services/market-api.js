@@ -86,6 +86,7 @@ function mergeCatalogAndPrices(catalogItems, priceMap, customItems = []) {
       cf7: Number(p.cf7) || 0,
       cf30: Number(p.cf30) || 0,
       cfAvg7: Number(p.cfAvg7) || 0,
+      cfVerifiedAt: Number(p.cfVerifiedAt) || 0,
       st24: Number(p.st24) || 0,
       st24Checked: Boolean(p.st24Checked),
       stHist: Boolean(p.stHist),
@@ -283,18 +284,15 @@ export class MarketService {
         }
         // Hydrate live CSFloat sales ONLY when CSFloat data was requested & returned
         if (mkt === 'CSFLOAT' && rec.csfloat?.live) {
-          if (this.priceMap[n]) {
-            this.priceMap[n].cf24 = rec.csfloat.sold24h;
-            this.priceMap[n].cf7 = rec.csfloat.sold7d;
-            this.priceMap[n].cf30 = rec.csfloat.sold30d;
-            this.priceMap[n].cfAvg7 = rec.csfloat.avg7Usd;
-          }
-          if (it) {
-            it.cf24 = rec.csfloat.sold24h;
-            it.cf7 = rec.csfloat.sold7d;
-            it.cf30 = rec.csfloat.sold30d;
-            it.cfAvg7 = rec.csfloat.avg7Usd;
-          }
+          const cashHistory = {
+            cf24: rec.csfloat.sold24h,
+            cf7: rec.csfloat.sold7d,
+            cf30: rec.csfloat.sold30d,
+            cfAvg7: rec.csfloat.avg7Usd,
+            cfVerifiedAt: entry.fetchedAt
+          };
+          if (this.priceMap[n]) Object.assign(this.priceMap[n], cashHistory);
+          if (it) Object.assign(it, cashHistory);
         }
       }
     }

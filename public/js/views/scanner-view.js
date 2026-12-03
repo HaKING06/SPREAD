@@ -1,8 +1,9 @@
+import { marketLink, STEAM_MARKET } from './market-link.js';
 /**
  * SPREAD (spread.haking.tr) — Live 4,500-Item CS2 Market Scanner & Auto-Pair Finder
  */
 
-import { DOPPLER_PHASE_META, MARKETPLACES, buildImageUrl, steamMarketUrl } from '../core/config.js';
+import { DOPPLER_PHASE_META, MARKETPLACES, buildImageUrl } from '../core/config.js';
 import { clampNumber, cleanText, clearNode, el } from '../core/security.js';
 import { evaluateItemMetrics, findOptimalPairs } from '../core/math-engine.js';
 import { fmtMoneyFromUsd, fmtMult, fmtPct, toUsd } from '../core/formatters.js';
@@ -351,18 +352,8 @@ export function initScannerView(app) {
                 item.st ? el('span', { className: 'wear-tag wear-ST' }, 'ST™') : null,
                 item.w ? el('span', { className: `wear-tag wear-${item.w}` }, item.w) : null,
                 el('span', null, item.c),
-                el('span', null, '•'),
-                el(
-                  'a',
-                  { href: steamMarketUrl(item.n, item), target: '_blank', rel: 'noopener noreferrer', className: 'txt-muted' },
-                  'Steam'
-                ),
-                el('span', null, '/'),
-                el(
-                  'a',
-                  { href: mkt.searchUrl(item.n, item), target: '_blank', rel: 'noopener noreferrer', className: 'txt-muted' },
-                  mkt.shortName
-                )
+                marketLink(STEAM_MARKET, item.n, item, { tr }),
+                marketLink(mkt, item.n, item, { tr })
               )
             )
           )

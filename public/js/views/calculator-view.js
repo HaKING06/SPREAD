@@ -1,9 +1,11 @@
+import { hasCurrentSteamAsk } from '../core/execution-stress.js';
+import { marketLink, marketMark, STEAM_MARKET } from './market-link.js';
 import { renderStrategyItem } from './strategy-item.js';
 /**
  * SPREAD (spread.haking.tr) — 2-Leg Trade Desk Calculator + Smart Capital Advisor View
  */
 
-import { DOPPLER_PHASE_META, MARKETPLACES, STORAGE_KEYS, buildImageUrl, steamMarketUrl } from '../core/config.js';
+import { DOPPLER_PHASE_META, MARKETPLACES, STORAGE_KEYS, buildImageUrl } from '../core/config.js';
 import { clearNode, el } from '../core/security.js';
 import {
   analyzeCapitalStrategies,
@@ -720,28 +722,8 @@ export function initCalculatorView(app) {
         },
         t('leg.change')
       ),
-      el(
-        'a',
-        {
-          href: steamMarketUrl(itemName, found),
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          className: 'btn btn-sm btn-ghost',
-          title: isTr() ? 'Steam Topluluk Pazarı' : 'Steam Community Market'
-        },
-        'Steam ↗'
-      ),
-      el(
-        'a',
-        {
-          href: mkt.searchUrl(itemName, found),
-          target: '_blank',
-          rel: 'noopener noreferrer',
-          className: 'btn btn-sm btn-ghost',
-          title: isTr() ? `${mkt.name} Pazar Sayfası` : `${mkt.name} Market Page`
-        },
-        `${mkt.shortName} ↗`
-      )
+      marketLink(STEAM_MARKET, itemName, found, { tr: isTr() }),
+      marketLink(mkt, itemName, found, { tr: isTr() })
     );
 
     box.appendChild(
@@ -837,8 +819,8 @@ export function initCalculatorView(app) {
             type: 'button',
             className: `smart-exit-chip ${isAct ? 'is-active' : ''}`,
             title: tr
-              ? `${ex.item.n} • ${ex.vel.shortLabel} (7g: ${ex.vel.sold7d} satış) • ~${ex.reality.minDays}–${ex.reality.maxDays}G • Anında Taban: ${money(ex.instantFloorProfit, true)}`
-              : `${ex.item.n} • ${ex.vel.shortLabel} (7d: ${ex.vel.sold7d} sold) • ~${ex.reality.minDays}–${ex.reality.maxDays}D • Instant Floor: ${money(ex.instantFloorProfit, true)}`,
+              ? `${ex.item.n} • ${ex.vel.shortLabel} (7g: ${ex.vel.sold7d} satış) • ~${ex.reality.minDays}–${ex.reality.maxDays}G • Bugünkü alış emriyle: ${money(ex.instantFloorProfit, true)}`
+              : `${ex.item.n} • ${ex.vel.shortLabel} (7d: ${ex.vel.sold7d} sold) • ~${ex.reality.minDays}–${ex.reality.maxDays}D • At current bids: ${money(ex.instantFloorProfit, true)}`,
             onClick: () => {
               app.settings.leg2.name = ex.item.n;
               app.settings.leg2.steamUsd = ex.m.steamUsd;
@@ -905,7 +887,7 @@ export function initCalculatorView(app) {
         el(
           'div',
           { className: 'mc-cell' },
-          el('span', { className: 'mc-cell-lbl' }, tr ? 'V11 Risk Notu' : 'V11 Risk Grade'),
+          el('span', { className: 'mc-cell-lbl' }, tr ? 'Model risk notu' : 'Model risk grade'),
           el(
             'span',
             { className: 'mc-cell-val', style: { display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' } },
@@ -916,17 +898,19 @@ export function initCalculatorView(app) {
         el(
           'div',
           { className: 'mc-cell' },
-          el('span', { className: 'mc-cell-lbl' }, tr ? '500 Sim. Kâr Olasılığı' : '500-Sim Profit Prob'),
+          el('span', { className: 'mc-cell-lbl',
+            title: tr ? 'Modelde her 10 koşudan biri fiyat stresiyle başlar.' : 'One in ten model runs starts from the price stress scenario.'
+          }, tr ? `Kârlı senaryolar · ${mc.trials} koşu` : `Profitable scenarios · ${mc.trials} runs`),
           el(
             'span',
             { className: `mc-cell-val ${mc.popPct >= 90 ? 'txt-mint' : mc.popPct >= 75 ? 'txt-gold' : 'txt-amber'}` },
-            `${tr ? '%' : ''}${mc.popPct.toFixed(1)}${tr ? '' : '%'}${mc.kellyPct < 95 ? ` • Kelly ${tr ? '%' : ''}${mc.kellyPct}${tr ? '' : '%'}` : ''}`
+            `${tr ? '%' : ''}${Math.floor(mc.popPct)}${tr ? '' : '%'}`
           )
         ),
         el(
           'div',
           { className: 'mc-cell' },
-          el('span', { className: 'mc-cell-lbl' }, tr ? 'Beklenen Değer (EV)' : 'Expected Value (EV)'),
+          el('span', { className: 'mc-cell-lbl' }, tr ? 'Senaryo ortalaması' : 'Scenario average'),
           el(
             'span',
             { className: `mc-cell-val ${mc.evProfitUsd >= 0 ? 'txt-mint' : 'txt-crimson'}` },
@@ -936,7 +920,7 @@ export function initCalculatorView(app) {
         el(
           'div',
           { className: 'mc-cell' },
-          el('span', { className: 'mc-cell-lbl' }, tr ? 'En Kötü %5 (CVaR)' : 'Worst 5% Crash (CVaR)'),
+          el('span', { className: 'mc-cell-lbl' }, tr ? 'En zayıf %5 ortalaması' : 'Worst 5% average'),
           el('span', { className: `mc-cell-val ${cvarCls}` }, money(mc.cvar5ProfitUsd, true))
         )
       )
@@ -1245,9 +1229,9 @@ export function initCalculatorView(app) {
       ? runMonteCarloSimulation({
         leg1Lines: [{ item: ap.leg1.item, m: ap.leg1.m, spentUsd: ap.c1.spentM1 }],
         leg2Lines: [{ item: ap.leg2.item, m: ap.leg2.m, steamCostUsd: ap.c1.q2 * ap.leg2.m.steamUsd }],
-        expectedProfitUsd: ap.c1.netProfit,
+        expectedProfitUsd: ap.slippageAdjProfit,
         capitalUsd: s.capitalUsd,
-        instantFloorProfitUsd: ap.instantFloorProfit,
+        execution: ap.execution,
         marketplace: s.marketplace
       })
       : null;
@@ -1271,7 +1255,7 @@ export function initCalculatorView(app) {
         leg2Lines: pl.leg2Lines,
         expectedProfitUsd: pl.slippageAdjProfitUsd,
         capitalUsd: s.capitalUsd,
-        instantFloorProfitUsd: pl.instantFloorProfitUsd,
+        execution: pl.execution,
         marketplace: s.marketplace
       })
       : null;
@@ -1354,6 +1338,52 @@ export function initCalculatorView(app) {
       );
     };
 
+    const renderVerifyQuotes = (items) => {
+      const names = [...new Set(items.map((item) => item.n))];
+      const button = el('button', { type: 'button', className: 'btn btn-sm' },
+        trNow ? 'Fiyatları doğrula' : 'Verify market quotes');
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        button.textContent = trNow ? 'Pazarlar kontrol ediliyor…' : 'Checking markets…';
+        const marketplace = s.marketplace;
+        try {
+          const records = {};
+          for (let start = 0; start < names.length; start += 6) {
+            Object.assign(records, await app.market.verifySteamLive(names.slice(start, start + 6), app.items, marketplace));
+          }
+          for (const [name, record] of Object.entries(records)) liveSteamMap[`${marketplace}:${name}`] = record;
+          const observed = Object.values(records).filter((record) => record.live || record.csfloat?.live).length;
+          app.toast(observed
+            ? (trNow ? `${observed}/${names.length} ürün için piyasa verisi alındı.` : `Market data received for ${observed}/${names.length} items.`)
+            : (trNow ? 'Yeni doğrulanmış fiyat alınamadı.' : 'No newly verified quotes were returned.'), observed ? undefined : 'warn');
+          if (s.marketplace === marketplace) renderAdvisorSection();
+        } finally {
+          button.disabled = false;
+          button.textContent = trNow ? 'Fiyatları doğrula' : 'Verify market quotes';
+        }
+      });
+      return button;
+    };
+
+    const renderExecutionSummary = (execution) => el('div', { className: 'execution-summary' },
+      el('div', null,
+        el('span', null, trNow ? 'Streste kalan nakit' : 'Cash after stress'),
+        el('strong', { className: 'num' }, money(execution.cashUsd))),
+      el('div', null,
+        el('span', null, trNow ? 'Streste kalan Steam bakiyesi' : 'Steam balance after stress'),
+        el('strong', { className: 'num' }, money(execution.walletUsd))),
+      el('div', null,
+        el('span', null, trNow ? 'Streste nakde dönen adet' : 'Units cashed out under stress'),
+        el('strong', { className: 'num' }, String(execution.exitQty))),
+      el('div', {
+        title: trNow
+          ? 'Girişte yakın tarihli Steam işlemleri ve çıkışta güncel Steam alış fiyatı olan fiyat ağırlığı'
+          : 'Price-weighted coverage of recent Steam fills at entry and current Steam asks at exit'
+      },
+        el('span', null, trNow ? 'Steam veri kapsamı' : 'Steam evidence coverage'),
+        el('strong', { className: 'num' }, fmtPct(execution.coveragePct, false)))
+    );
+
     // Unified Premium Visual Skin Line Renderer (used in BOTH Single Mode & Basket Mode!)
     const renderBlueprintLine = (line, isLeg1) => {
       const it = line.item;
@@ -1398,8 +1428,8 @@ export function initCalculatorView(app) {
             'div',
             { className: 'basket-line-sub num' },
             isLeg1
-              ? `${money(line.spentUsd)} → ${money(line.netSteamUsd)} Steam (${fmtPct(line.m.leg1ProfitPct, true)})`
-              : `${money(line.steamCostUsd)} Steam → ${money(line.cashReturnUsd)} (${fmtPct(line.m.leg2LossPct, false)} ${t('leg.lossWord').toLowerCase()})`
+              ? `${money(line.spentUsd)} → ${money(line.netSteamUsd)} (${fmtPct(line.m.leg1ProfitPct, true)})`
+              : `${money(line.steamCostUsd)} → ${money(line.cashReturnUsd)} (${fmtPct(line.m.leg2LossPct, false)} ${t('leg.lossWord').toLowerCase()})`
           ),
           el(
             'div',
@@ -1439,33 +1469,9 @@ export function initCalculatorView(app) {
               : null
           )
         ),
-        el(
-          'div',
-          { className: 'basket-line-links', style: { flexDirection: 'column', alignItems: 'flex-end', gap: '3px' } },
-          el(
-            'a',
-            {
-              href: isLeg1 ? mkt.searchUrl(it.n, it) : steamMarketUrl(it.n, it),
-              target: '_blank',
-              rel: 'noopener noreferrer',
-              className: 'btn btn-sm btn-ghost',
-              style: { padding: '2px 6px', fontSize: '10.5px' },
-              title: isLeg1 ? `${mkt.name} ↗` : 'Steam ↗'
-            },
-            isLeg1 ? `${mkt.shortName} ↗` : 'Steam ↗'
-          ),
-          el(
-            'a',
-            {
-              href: isLeg1 ? steamMarketUrl(it.n, it) : mkt.searchUrl(it.n, it),
-              target: '_blank',
-              rel: 'noopener noreferrer',
-              className: 'btn btn-sm btn-ghost txt-muted',
-              style: { padding: '1px 6px', fontSize: '10px' },
-              title: isLeg1 ? 'Steam ↗' : `${mkt.name} ↗`
-            },
-            isLeg1 ? 'Steam ↗' : `${mkt.shortName} ↗`
-          )
+        el('div', { className: 'basket-line-links' },
+          marketLink(isLeg1 ? mkt : STEAM_MARKET, it.n, it, { tr: trNow }),
+          marketLink(isLeg1 ? STEAM_MARKET : mkt, it.n, it, { tr: trNow })
         )
       );
     };
@@ -1522,8 +1528,8 @@ export function initCalculatorView(app) {
             ? `Günde +%${pl.roiPerDay.toFixed(2)} (~${pl.minDays}–${pl.maxDays}G)`
             : `+${pl.roiPerDay.toFixed(2)}%/day (~${pl.minDays}–${pl.maxDays}d)`,
           trNow
-            ? `Anında Taban: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))}`
-            : `Instant Floor: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))}`,
+            ? `Bugünkü alış emriyle: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))}`
+            : `At current bids: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))}`,
           trNow
             ? `Fiyat stresi: ${money(pl.stressProfitUsd, true)}`
             : `Price stress: ${money(pl.stressProfitUsd, true)}`,
@@ -1547,11 +1553,7 @@ export function initCalculatorView(app) {
                 { className: 'agent-head' },
                 el('span', { className: 'agent-badge' }, el('span', { className: 'agent-pulse' }), t('split.badge')),
                 el('span', { className: 'pill pill-ice num' }, reqLabel),
-                el(
-                  'span',
-                  { className: `pill ${pl.risk.popPct >= 95 ? 'pill-mint' : 'pill-gold'} num` },
-                  trNow ? `Kâr İhtimali %${pl.risk.popPct.toFixed(1)}` : `Profit Prob ${pl.risk.popPct.toFixed(1)}%`
-                )
+
               ),
               basketRes.rationale ? el('div', { className: 'basket-bp-rationale' }, basketRes.rationale) : null,
               el(
@@ -1580,6 +1582,10 @@ export function initCalculatorView(app) {
           )
         );
 
+        basketHost.appendChild(el('div', { className: 'execution-review' },
+          renderExecutionSummary(pl.execution),
+          renderVerifyQuotes([...pl.leg1Lines, ...pl.leg2Lines].map(({ item }) => item))
+        ));
         basketHost.appendChild(renderMonteCarloStrip(basketMc, money, trNow));
 
         // V9 Head-to-Head Single vs Basket Verdict inside Basket Mode (e.g. "Close Basket Mode -> +$58 more profit!")
@@ -1629,7 +1635,7 @@ export function initCalculatorView(app) {
                 'div',
                 { className: 'basket-col-head' },
                 el('span', { className: 'txt-mint' }, `${t('split.buyCol')} (${pl.k1})`),
-                el('span', { className: 'num txt-sec' }, `${money(pl.totalSpentUsd)} → ${money(pl.totalNetSteamUsd)} Steam`)
+                el('span', { className: 'num txt-sec' }, `${money(pl.totalSpentUsd)} → ${money(pl.totalNetSteamUsd)}`, marketMark(STEAM_MARKET))
               ),
               pl.leg1Lines.map((l) => renderBlueprintLine(l, true)),
               el(
@@ -1683,7 +1689,7 @@ export function initCalculatorView(app) {
                   onClick: () => {
                     const linesTxt = [
                       `SPREAD Smart Basket (${money(s.capitalUsd)} • ${pl.k1} -> ${pl.k2})`,
-                      `Est. Profit: ${money(pl.netProfitUsd, true)} (${fmtPct(pl.netRoiPct, true)}) | Floor: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))} | PoP: ${pl.risk.popPct}%`,
+                      `Est. Profit: ${money(pl.netProfitUsd, true)} (${fmtPct(pl.netRoiPct, true)}) | Current bids: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))} | Profitable scenarios: ${Math.floor(basketMc.popPct)}%`,
                       '',
                       `[1] BUY (${mkt.name} -> Steam):`,
                       ...pl.leg1Lines.map((l) => `- ${l.qty}x ${l.item.n} @ ${money(l.unitBuyUsd)} = ${money(l.spentUsd)} -> Steam Net ${money(l.netSteamUsd)}`),
@@ -1822,6 +1828,10 @@ export function initCalculatorView(app) {
           )
         );
 
+        agentHost.appendChild(el('div', { className: 'execution-review' },
+          renderExecutionSummary(ap.execution),
+          renderVerifyQuotes([ap.leg1.item, ap.leg2.item])
+        ));
         agentHost.appendChild(renderMonteCarloStrip(singleMc, money, trNow));
 
         // V9 Head-to-Head Mode Arbitrator Verdict (Honest Single vs Basket Comparison!)
@@ -1873,7 +1883,7 @@ export function initCalculatorView(app) {
                 'div',
                 { className: 'basket-col-head' },
                 el('span', { className: 'txt-mint' }, trNow ? '1. ADIM • ALIM (1)' : 'STEP 1 • BUY (1)'),
-                el('span', { className: 'num txt-sec' }, `${money(ap.c1.spentM1)} → ${money(ap.c1.steamAfterLeg1)} Steam`)
+                el('span', { className: 'num txt-sec' }, `${money(ap.c1.spentM1)} → ${money(ap.c1.steamAfterLeg1)}`, marketMark(STEAM_MARKET))
               ),
               renderBlueprintLine(singleL1Line, true),
               el(
@@ -2083,10 +2093,7 @@ export function initCalculatorView(app) {
               el('span', null, `~${selected.minDays}–${selected.maxDays}${tr ? 'G' : 'D'}`)
             ));
             const snapshot = app.market.sourceMode === 'snapshot';
-            const reference = selected.leg2Lines.some(({ item }) => {
-              const age = Date.now() - Number(item.stAskVerifiedAt);
-              return !(age >= 0 && age < 15 * 60 * 1000 && item.stSellOrd > 0);
-            });
+            const reference = selected.leg2Lines.some(({ item }) => !hasCurrentSteamAsk(item));
             const notes = [
               snapshot && (tr ? 'Kayıtlı piyasa verisi' : 'Market snapshot'),
               reference && (tr ? 'Steam alışında referans fiyat' : 'Steam purchase uses reference pricing'),
@@ -2402,28 +2409,8 @@ export function initCalculatorView(app) {
           el(
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' } },
-            el(
-              'a',
-              {
-                href: steamMarketUrl(line.name, found),
-                target: '_blank',
-                rel: 'noopener noreferrer',
-                className: 'btn btn-sm btn-ghost',
-                style: { padding: '2px 6px', fontSize: '10.5px' }
-              },
-              'Steam ↗'
-            ),
-            el(
-              'a',
-              {
-                href: mkt.searchUrl(line.name, found),
-                target: '_blank',
-                rel: 'noopener noreferrer',
-                className: 'btn btn-sm btn-ghost',
-                style: { padding: '2px 6px', fontSize: '10.5px' }
-              },
-              `${mkt.shortName} ↗`
-            ),
+            marketLink(STEAM_MARKET, line.name, found, { tr }),
+            marketLink(mkt, line.name, found, { tr }),
             rawArr.length > 1
               ? el(
                 'button',

@@ -1,3 +1,4 @@
+import { evaluateExecutionStress } from './execution-stress.js';
 /**
  * SPREAD (spread.haking.tr) — SPREAD Agent V6 Multi-Asset Portfolio & Basket Optimizer
  *
@@ -527,21 +528,17 @@ function evaluateFullBasket(leg1Lines, leg2Alloc, capitalUsd, opts, k1Requested,
   const instantFloorProfitUsd = hasAllBids
     ? Math.round((instantEndUsd - buyReserveUsd - capitalUsd) * 100) / 100
     : null;
-  const stressedSteamUsd = leg1Lines.reduce((sum, line) => sum + line.qty * calcNetSteamUsd(
-    line.unitSteamUsd * (line.item.stHist ? 0.95 : 0.92), opts.steamFeeMode, opts.steamCustomFeePct
-  ), 0);
-  const cashFactor = opts.useBuyOrderForLeg2 ? 0.96 : 0.94;
-  let usedStressSteamUsd = 0;
-  let stressedCashUsd = 0;
-  for (const line of leg2Lines) {
-    const price = line.unitSteamUsd * 1.04;
-    const qty = Math.min(line.qty, Math.floor(stressedSteamUsd * (line.steamCostUsd / totalSteamUsedUsd) / price));
-    usedStressSteamUsd += qty * price;
-    stressedCashUsd += qty * line.unitNetSellUsd * cashFactor;
-  }
-  const stressedWalletUsd = stressedSteamUsd - usedStressSteamUsd;
-  const stressProfitUsd = Math.round((idleCashUsd - buyReserveUsd + stressedCashUsd
-    + stressedWalletUsd * weightedM2 * cashFactor / 1.04 - capitalUsd) * 100) / 100;
+  const execution = evaluateExecutionStress({
+    entryLines: leg1Lines,
+    exitLines: leg2Lines,
+    capitalUsd,
+    idleCashUsd,
+    buyReserveUsd,
+    marketplace: opts.marketplace,
+    useBuyOrderForLeg2: opts.useBuyOrderForLeg2,
+    netSteam: (price) => calcNetSteamUsd(price, opts.steamFeeMode, opts.steamCustomFeePct)
+  });
+  const stressProfitUsd = execution.profitUsd;
   const instantFloorRoiPct = capitalUsd > 0 ? (instantFloorProfitUsd / capitalUsd) * 100 : 0;
 
   // PARALLEL QUEUE TIMELINE: items in the same leg sell simultaneously on separate order books!
@@ -622,6 +619,7 @@ function evaluateFullBasket(leg1Lines, leg2Alloc, capitalUsd, opts, k1Requested,
     slippageAdjRoiPct: Math.round(slippageAdjRoiPct * 100) / 100,
     instantFloorProfitUsd,
     stressProfitUsd,
+    execution,
     instantFloorRoiPct: hasAllBids ? Math.round(instantFloorRoiPct * 100) / 100 : null,
     extraLeg1Days,
     extraLeg2Days,
@@ -1739,7 +1737,7 @@ export function runMonteCarloSimulation({
   leg2Lines = [],
   expectedProfitUsd = 0,
   capitalUsd = 200,
-  instantFloorProfitUsd = null,
+  execution = null,
   marketplace = 'CSFLOAT',
   trials = 500
 }) {
@@ -1873,23 +1871,21 @@ export function runMonteCarloSimulation({
   let wins = 0;
   let sumProfit = 0;
 
-  // Hard downside cushion from instant CSFloat Buy-Order floor (if known)
-  const floorCapLoss =
-    instantFloorProfitUsd !== null && Number.isFinite(instantFloorProfitUsd)
-      ? instantFloorProfitUsd - cap * 0.14
-      : -cap * 0.45;
+  // Every tenth trial starts from the explicit execution stress scenario.
+  // Its frequency is a scenario assumption, not an observed market probability.
+  const stressedProfit = Number.isFinite(execution?.profitUsd) ? execution.profitUsd : expectedProfitUsd;
 
   for (let i = 0; i < trials; i++) {
     const z1 = randNormal();
     const z2 = RHO_CROSS * z1 + sqrtOneMinusRho2 * randNormal();
     // Fat-tail negative skew: 10% chance of market-wide Valve/Major shock (1.55x shock multiplier)
-    const isTailEvent = nextRand() < 0.1;
+    const isTailEvent = i % 10 === 0;
     const tailScale = isTailEvent ? 1.55 : 0.94;
     const shock1 = z1 * sig1 * tailScale * (z1 < 0 ? 1.12 : 0.92);
     const shock2 = z2 * sig2 * tailScale * (z2 < 0 ? 1.1 : 0.94);
 
-    const simRoiPct = baseRoiPct + driftPct + shock1 + shock2;
-    const simProfitUsd = Math.max(floorCapLoss, (cap * simRoiPct) / 100);
+    const scenarioBase = isTailEvent ? Math.min(expectedProfitUsd, stressedProfit) : expectedProfitUsd;
+    const simProfitUsd = Math.max(-cap, scenarioBase + cap * (driftPct + shock1 + shock2) / 100);
     outcomes[i] = simProfitUsd;
     sumProfit += simProfitUsd;
     if (simProfitUsd > 0) wins += 1;
@@ -1921,18 +1917,19 @@ export function runMonteCarloSimulation({
   let riskGrade = 'B';
   let riskCls = 'pill-gold';
   let riskLabel = bi('Balanced Risk', 'Dengeli Risk');
-  if (popPct >= 97 && cvar5ProfitUsd >= 0 && baseRisk.sigma14dPct <= 8.5) {
+  const strongEvidence = execution?.coveragePct >= 80 && stressedProfit > 0;
+  if (strongEvidence && popPct >= 97 && cvar5ProfitUsd >= 0 && baseRisk.sigma14dPct <= 8.5) {
     riskGrade = 'A+';
     riskCls = 'pill-mint';
-    riskLabel = bi('Institutional Low Risk', 'Çok Düşük Risk');
-  } else if (popPct >= 92 && cvar5ProfitUsd >= -cap * 0.03) {
+    riskLabel = bi('Resilient in model', 'Modelde dayanıklı');
+  } else if (strongEvidence && popPct >= 92 && cvar5ProfitUsd >= -cap * 0.03) {
     riskGrade = 'A';
     riskCls = 'pill-mint';
-    riskLabel = bi('Low Risk', 'Düşük Risk');
+    riskLabel = bi('Positive stress result', 'Pozitif stres sonucu');
   } else if (popPct >= 82) {
     riskGrade = 'B+';
     riskCls = 'pill-ice';
-    riskLabel = bi('Controlled Risk', 'Kontrollü Risk');
+    riskLabel = stressedProfit <= 0 ? bi('Stress indicates loss', 'Streste zarar') : bi('Sensitive to prices', 'Fiyata duyarlı');
   } else if (popPct < 65) {
     riskGrade = 'C';
     riskCls = 'pill-amber';
@@ -1941,6 +1938,7 @@ export function runMonteCarloSimulation({
 
   return {
     trials,
+    coveragePct: execution?.coveragePct ?? null,
     popPct,
     evProfitUsd,
     evRoiPct,
@@ -2182,7 +2180,7 @@ export function optimizeArbitrageForOwnedLeg1(items, leg1DeskLines, opts, capita
       leg2Lines: plan.leg2Lines,
       expectedProfitUsd: plan.slippageAdjProfitUsd,
       capitalUsd: effectiveCap,
-      instantFloorProfitUsd: plan.instantFloorProfitUsd,
+      execution: plan.execution,
       marketplace: opts.marketplace
     });
     const extraVsDirectUsd = Math.round((plan.endCashEquivUsd - (effectiveCap - totalSpent1) - directSellNetUsd) * 100) / 100;

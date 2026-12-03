@@ -5,6 +5,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { evaluateExecutionStress } from '../public/js/core/execution-stress.js';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
@@ -326,6 +327,32 @@ async function main() {
     fail('Shareable Deep-Link parser failed validation.');
   }
 
+  {
+    const now = 1800000000000;
+    const ctx = {
+      now, capitalUsd: 100, idleCashUsd: 20, buyReserveUsd: 2, marketplace: 'CSFLOAT',
+      netSteam: (price) => price * 0.85,
+      entryLines: [{
+        spentUsd: 80, qty: 2, unitSteamUsd: 65,
+        item: { stHist: 1, st7: 4, stSales: [{ t: now / 1000 - 3600, p: 58 }] }
+      }],
+      exitLines: [{
+        qty: 3, unitSteamUsd: 28, unitSellUsd: 26, unitNetSellUsd: 25,
+        item: { stSellOrd: 29, stSellCnt: 5, stAskVerifiedAt: now - 1000, cfo: 20, cf7: 9, cfVerifiedAt: now - 1000 }
+      }]
+    };
+    const stress = evaluateExecutionStress(ctx);
+    const stale = evaluateExecutionStress({ ...ctx, now: now + 8 * 86400000 });
+    const sim = runMonteCarloSimulation({ capitalUsd: 100, expectedProfitUsd: 15, execution: { ...stress, profitUsd: -35 } });
+    if (stress.coveragePct === 100 && stale.coveragePct === 0 && stress.exitQty === 2
+      && stress.cashUsd < 100 && stress.walletUsd > 0 && stress.profitUsd < stale.profitUsd
+      && sim.cvar5ProfitUsd < 0 && sim.popPct <= 90 && !['A+', 'A'].includes(sim.riskGrade)) {
+      pass('Execution stress uses fresh evidence, reprices whole units and carries loss through the simulation.');
+    } else {
+      fail(`Execution stress invariant failed: ${JSON.stringify({ stress, stale, sim })}`);
+    }
+  }
+
   // 5b-V6. Multi-Item Split / Basket Portfolio Optimizer & Risk Engine Verification
   {
     const opts800 = {
@@ -446,7 +473,7 @@ async function main() {
         leg2Lines: split1x3.plan.leg2Lines,
         expectedProfitUsd: split1x3.plan.slippageAdjProfitUsd,
         capitalUsd: 800,
-        instantFloorProfitUsd: split1x3.plan.instantFloorProfitUsd
+        execution: split1x3.plan.execution
       });
       const mcOk =
         mc.trials === 500 &&

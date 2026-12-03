@@ -1461,6 +1461,7 @@
 }
 
 .basket-col-box {
+  min-width: 0;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-hair);
   background: var(--bg-surface);
@@ -1472,6 +1473,7 @@
 
 .basket-col-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -1511,9 +1513,7 @@
   font-size: 12px;
   font-weight: 700;
   color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .basket-line-share {
@@ -1537,6 +1537,7 @@
 
 .basket-col-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -1558,7 +1559,7 @@
 
 @media (max-width: 960px) {
   .basket-grid-2col {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2084,11 +2085,13 @@
   gap: 4px;
 }
 
-.strategy-market-quote {
+.market-link {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 44px;
+  min-width: 32px;
+  min-height: 36px;
+  justify-content: center;
   padding: 3px 6px;
   border-radius: var(--radius-xs);
   color: var(--text-primary);
@@ -2096,15 +2099,36 @@
   text-decoration: none;
 }
 
-.strategy-market-quote:hover,
-.strategy-market-quote:focus-visible {
+.market-link:hover,
+.market-link:focus-visible {
   background: var(--bg-inset);
   color: var(--gold);
   outline: 1px solid var(--gold);
 }
 
-.strategy-market-quote img {
+.market-mark {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  vertical-align: middle;
   border-radius: 4px;
+}
+
+.strategy-item-quotes .market-link {
+  min-height: 44px;
+}
+
+@media (max-width: 540px) {
+  .basket-line-links {
+    flex-direction: column;
+    gap: 0;
+  }
+}
+
+.strategy-item .vel-micro-row {
+  color: var(--text-secondary);
 }
 
 .strategy-data-note {
@@ -2116,4 +2140,41 @@
 .strategy-basket-card > .btn {
   min-height: 44px;
   white-space: normal;
+}
+
+
+.execution-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border-hair);
+  border-radius: var(--radius-md);
+  background: var(--border-hair);
+}
+
+.execution-summary > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 11px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.execution-summary strong {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+
+.execution-review {
+  display: grid;
+  gap: 6px;
+}
+
+.execution-review > button {
+  justify-self: start;
+  min-height: 44px;
 }
