@@ -51,7 +51,7 @@ export function initCalculatorView(app) {
   let advisorTimer = null;
   let lastAdvisorResult = null;
   let lastSteamVerifyKey = '';
-  let openComparisonKey = null;
+  let comparisonView = null;
   let lastAdvisorVerifyKey = '';
   const entryHistoryAttempts = new Map();
   let liveSteamMap = {};
@@ -1516,7 +1516,13 @@ export function initCalculatorView(app) {
     const renderAlternatives = () => {
       const comparisonFilters = { ...basketFilters, anchorLeg1Name: null };
       const comparisonKey = JSON.stringify([s.marketplace, s.capitalUsd, evalOpts, comparisonFilters]);
-      const results = el('div', { className: 'basket-alternative-results', 'aria-live': 'polite' });
+      if (comparisonView?.key !== comparisonKey) {
+        const button = el('button', { className: 'btn btn-sm', type: 'button' },
+          trNow ? 'Sabırlı ve bölünmüş planları karşılaştır' : 'Compare patient and split plans');
+        const results = el('div', { className: 'basket-alternative-results', 'aria-live': 'polite' });
+        comparisonView = { key: comparisonKey, button, results, element: el('div', { className: 'execution-review' }, button, results) };
+      }
+      const { button, results, element } = comparisonView;
       const describe = (value, cash, stress, minDays, maxDays) => el('div', { className: 'strategy-meta-strip num' },
         el('strong', null, `${trNow ? 'Tahmini net' : 'Est. net'} ${money(value, true)}`),
         el('span', null, `${trNow ? 'Nakit' : 'Cash'} ${money(cash, true)}`),
@@ -1539,8 +1545,6 @@ export function initCalculatorView(app) {
         el('button', { className: 'btn btn-sm', type: 'button', onClick: () => app.applyBasket(plan) },
           trNow ? 'Bu sepeti masaya yükle' : 'Load this basket')
       );
-      const button = el('button', { className: 'btn btn-sm', type: 'button' },
-        trNow ? 'Sabırlı ve bölünmüş planları karşılaştır' : 'Compare patient and split plans');
       const calculate = () => {
         button.disabled = true;
         results.textContent = trNow ? 'Alternatifler hesaplanıyor…' : 'Calculating alternatives…';
@@ -1555,6 +1559,10 @@ export function initCalculatorView(app) {
             const patient = optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, patientFilters)?.plan;
             const parallel = optimizeParallelBaskets(app.items, evalOpts, s.capitalUsd, comparisonFilters);
             clearNode(results);
+            const comparedAt = new Date().toLocaleTimeString(trNow ? 'tr-TR' : 'en-US', { hour: '2-digit', minute: '2-digit' });
+            results.appendChild(el('div', { className: 'strategy-data-note' }, trNow
+              ? `Karşılaştırma saati ${comparedAt} · Güncel fiyatlarla tekrar hesaplamak için düğmeye bas.`
+              : `Compared at ${comparedAt} · Use the button to recalculate with current quotes.`));
             results.appendChild(el('section', { className: 'basket-alternative-route' },
               el('strong', null, trNow ? 'Mevcut plan' : 'Current plan'),
               describe(pl.slippageAdjProfitUsd, pl.cashOnlyProfitUsd, pl.stressProfitUsd, pl.minDays, pl.maxDays)
@@ -1582,12 +1590,8 @@ export function initCalculatorView(app) {
           }
         }, 120);
       };
-      button.addEventListener('click', () => {
-        openComparisonKey = comparisonKey;
-        calculate();
-      });
-      if (openComparisonKey === comparisonKey) calculate();
-      return el('div', { className: 'execution-review' }, button, results);
+      button.onclick = calculate;
+      return element;
     };
 
     // BASKET MODE PANEL (when splitActive === true)
