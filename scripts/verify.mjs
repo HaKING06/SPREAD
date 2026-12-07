@@ -26,6 +26,7 @@ import {
   evaluateModeArbitration,
   optimizeArbitrageForOwnedLeg1,
   optimizeMultiItemBasket,
+  optimizeParallelBaskets,
   rebalanceBasketLeg,
   runMonteCarloSimulation
 } from '../public/js/core/basket-optimizer.js';
@@ -407,6 +408,16 @@ async function main() {
     const small = optimizeMultiItemBasket(mergedSample, opts, 1000, { requireMulti: true })?.plan;
     const middle = optimizeMultiItemBasket(mergedSample, opts, 2000, { requireMulti: true })?.plan;
     const large = optimizeMultiItemBasket(mergedSample, opts, 5000, { requireMulti: true })?.plan;
+    const split = optimizeParallelBaskets(mergedSample, opts, 5000);
+    const keys = (route) => new Set([...route.leg1Lines, ...route.leg2Lines].map(({ item }) => item.mhn || item.n));
+    if (split?.budgets.join() === '2500,2500'
+      && split.plans.every((route, i) => route.totalSpentUsd <= split.budgets[i] && route.totalSteamUsedUsd <= route.totalNetSteamUsd)
+      && [...keys(split.plans[0])].every((key) => !keys(split.plans[1]).has(key))
+      && Math.abs(split.profitUsd - split.plans.reduce((total, route) => total + route.slippageAdjProfitUsd, 0)) < 0.01) {
+      pass('Two half-budget routes share no products and preserve independent cash and Steam wallets.');
+    } else {
+      fail('Parallel basket budgets, independent products or summed net profit failed to reconcile.');
+    }
     const rebuilt = rebalanceBasketLeg(
       [{ name: glove.n, qty: 42, marketUsd: 115, steamUsd: 172.49 },
         { name: 'Shadow Case', qty: 1, marketUsd: 1, steamUsd: 1.5 }], [], 1, 5000, opts,

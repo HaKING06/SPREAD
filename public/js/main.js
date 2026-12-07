@@ -898,6 +898,8 @@ class SpreadApp {
 
     this.syncHeaderControls();
 
+    this.market.initialSyncPending = true;
+
     // 1. Instant boot from bundled ByMykel catalog + fresh snapshot (strictly isolated from UI rendering)
     let catalogLoaded = false;
     try {
@@ -929,6 +931,7 @@ class SpreadApp {
     this.market
       .syncLive(this.customItems, false)
       .then((res) => {
+        this.market.initialSyncPending = false;
         if (res.marketUpdated || res.fxRates) {
           this.items = res.items;
           this.rebuildItemIndex();
@@ -936,7 +939,8 @@ class SpreadApp {
         }
       })
       .catch(() => {
-        // Silent graceful fallback to snapshot
+        this.market.initialSyncPending = false;
+        this.renderAll();
       });
 
     // 3. Non-destructive 1-second countdown ticker for Tracker view

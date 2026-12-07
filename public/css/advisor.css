@@ -2178,3 +2178,34 @@
   justify-self: start;
   min-height: 44px;
 }
+
+
+.basket-alternative-results,
+.basket-alternative-route {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.basket-alternative-route {
+  padding: 10px;
+  border: 1px solid var(--border-hair);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  overflow-wrap: anywhere;
+}
+
+.basket-alternative-route > summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+}
+
+.basket-alternative-route > summary > span {
+  margin-inline-start: 8px;
+}
+
+.basket-alternative-route[open] > .btn {
+  justify-self: start;
+  min-height: 44px;
+}

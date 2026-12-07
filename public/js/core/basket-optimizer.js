@@ -855,6 +855,35 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
   return best;
 }
 
+export function optimizeParallelBaskets(items, opts, capitalUsd, filters = {}) {
+  if (capitalUsd < DIVERSIFIED_BUDGET_USD) return null;
+  const half = Math.floor(capitalUsd * 50) / 100;
+  const budgets = [half, Math.round((capitalUsd - half) * 100) / 100];
+  const planAt = (pool, budget) => optimizeMultiItemBasket(pool, opts, budget, {
+    ...filters, requireMulti: true
+  })?.plan;
+  // Separate pools by the underlying market name, including phase aliases.
+  const keyOf = (item) => item.mhn || item.n;
+  const first = planAt(items, budgets[0]);
+  if (!first) return null;
+  const occupied = new Set([...first.leg1Lines, ...first.leg2Lines].map(({ item }) => keyOf(item)));
+  const second = planAt(items.filter((item) => !occupied.has(keyOf(item))), budgets[1]);
+  if (!second) return null;
+
+  const plans = [first, second];
+  const sum = (field) => Math.round(plans.reduce((total, plan) => total + plan[field], 0) * 100) / 100;
+  return {
+    budgets, plans,
+    profitUsd: sum('slippageAdjProfitUsd'),
+    cashProfitUsd: sum('cashOnlyProfitUsd'),
+    stressProfitUsd: sum('stressProfitUsd'),
+    leftoverSteamUsd: sum('leftoverSteamUsd'),
+    spentUsd: sum('totalSpentUsd'),
+    minDays: Math.max(first.minDays, second.minDays),
+    maxDays: Math.max(first.maxDays, second.maxDays)
+  };
+}
+
 function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
   const cap = Math.max(10, Number(capitalUsd) || 200);
   const tier = getCapitalTierInfo(cap);

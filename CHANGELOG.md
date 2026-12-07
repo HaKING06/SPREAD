@@ -1,5 +1,10 @@
 # Changelog
 
+## 12.3.0 - 2026-12-07
+
+- Compare balanced, patient and separate half-budget baskets with individual profit and downside figures.
+- Wait for the initial price feed before presenting recommendations and label snapshot fallback.
+
 ## 12.2.0 - 2026-12-07
 
 - Compare large and partial budget allocations using net dollar profit after slippage, and combine profitable routes with separate order books.

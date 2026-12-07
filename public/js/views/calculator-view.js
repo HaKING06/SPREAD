@@ -23,6 +23,7 @@ import {
   evaluateModeArbitration,
   optimizeArbitrageForOwnedLeg1,
   optimizeMultiItemBasket,
+  optimizeParallelBaskets,
   rebalanceBasketLeg,
   runMonteCarloSimulation
 } from '../core/basket-optimizer.js';
@@ -50,6 +51,7 @@ export function initCalculatorView(app) {
   let advisorTimer = null;
   let lastAdvisorResult = null;
   let lastSteamVerifyKey = '';
+  let openComparisonKey = null;
   let lastAdvisorVerifyKey = '';
   const entryHistoryAttempts = new Map();
   let liveSteamMap = {};
@@ -1160,6 +1162,13 @@ export function initCalculatorView(app) {
     const cur = s.currency;
     const money = (u, sign = false) => fmtMoneyFromUsd(u, cur, fx, { withSign: sign });
 
+    if (app.market.initialSyncPending) {
+      clearNode(strategiesGrid);
+      strategiesGrid.appendChild(el('div', { className: 'txt-muted', role: 'status' },
+        isTr() ? 'Güncel piyasa verisi alınıyor…' : 'Loading current market prices…'));
+      return;
+    }
+
     const advisor = analyzeCapitalStrategies(
       app.items,
       {
@@ -1256,16 +1265,15 @@ export function initCalculatorView(app) {
       : null;
 
     // ALWAYS evaluate Basket Mode alongside Single Mode so Agent can compare both head-to-head!
-    const basketRes =
-      app.items.length > 0
-        ? optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, {
-          ...advisorFilters,
-          buyCount: splitActive ? Number(s.splitBuyCount) || 0 : 0,
-          sellCount: splitActive ? Number(s.splitSellCount) || 0 : 0,
-          requireMulti: true,
-          anchorLeg1Name: ap?.leg1?.item?.n || ''
-        })
-        : null;
+    const basketFilters = {
+      ...advisorFilters,
+      buyCount: splitActive ? Number(s.splitBuyCount) || 0 : 0,
+      sellCount: splitActive ? Number(s.splitSellCount) || 0 : 0,
+      requireMulti: true,
+      anchorLeg1Name: ap?.leg1?.item?.n || ''
+    };
+    const basketRes = app.items.length
+      ? optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, basketFilters) : null;
 
     const pl = basketRes?.plan || null;
     const basketMc = pl
@@ -1505,6 +1513,83 @@ export function initCalculatorView(app) {
       );
     };
 
+    const renderAlternatives = () => {
+      const comparisonFilters = { ...basketFilters, anchorLeg1Name: null };
+      const comparisonKey = JSON.stringify([s.marketplace, s.capitalUsd, evalOpts, comparisonFilters]);
+      const results = el('div', { className: 'basket-alternative-results', 'aria-live': 'polite' });
+      const describe = (value, cash, stress, minDays, maxDays) => el('div', { className: 'strategy-meta-strip num' },
+        el('strong', null, `${trNow ? 'Tahmini net' : 'Est. net'} ${money(value, true)}`),
+        el('span', null, `${trNow ? 'Nakit' : 'Cash'} ${money(cash, true)}`),
+        el('span', { className: stress < 0 ? 'txt-crimson' : 'txt-mint' },
+          `${trNow ? 'Stres' : 'Stress'} ${money(stress, true)}`),
+        el('span', null, `~${minDays}–${maxDays}${trNow ? 'G' : 'D'}`)
+      );
+      const route = (plan, label) => el('details', { className: 'basket-alternative-route' },
+        el('summary', null, label, el('span', { className: 'num' }, money(plan.slippageAdjProfitUsd, true))),
+        describe(plan.slippageAdjProfitUsd, plan.cashOnlyProfitUsd, plan.stressProfitUsd, plan.minDays, plan.maxDays),
+        el('p', { className: 'strategy-data-note' }, trNow
+          ? `Kullanılan nakit ${money(plan.totalSpentUsd)} · Steam’de kalan ${money(plan.leftoverSteamUsd)}`
+          : `Cash used ${money(plan.totalSpentUsd)} · Steam balance ${money(plan.leftoverSteamUsd)}`),
+        el('div', { className: 'basket-grid-2col' },
+          el('div', { className: 'basket-col-box' }, el('strong', null, trNow ? 'Alım' : 'Entry'),
+            ...plan.leg1Lines.map((line) => renderBlueprintLine(line, true))),
+          el('div', { className: 'basket-col-box' }, el('strong', null, trNow ? 'Çıkış' : 'Exit'),
+            ...plan.leg2Lines.map((line) => renderBlueprintLine(line, false)))
+        ),
+        el('button', { className: 'btn btn-sm', type: 'button', onClick: () => app.applyBasket(plan) },
+          trNow ? 'Bu sepeti masaya yükle' : 'Load this basket')
+      );
+      const button = el('button', { className: 'btn btn-sm', type: 'button' },
+        trNow ? 'Sabırlı ve bölünmüş planları karşılaştır' : 'Compare patient and split plans');
+      const calculate = () => {
+        button.disabled = true;
+        results.textContent = trNow ? 'Alternatifler hesaplanıyor…' : 'Calculating alternatives…';
+        setTimeout(() => {
+          if (!results.isConnected) return;
+          try {
+            const patientFilters = {
+              ...comparisonFilters,
+              style: ['FAST', 'PATIENT'].includes(basketFilters.style) ? 'ALL' : basketFilters.style,
+              minSpeed: 'MODERATE'
+            };
+            const patient = optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, patientFilters)?.plan;
+            const parallel = optimizeParallelBaskets(app.items, evalOpts, s.capitalUsd, comparisonFilters);
+            clearNode(results);
+            results.appendChild(el('section', { className: 'basket-alternative-route' },
+              el('strong', null, trNow ? 'Mevcut plan' : 'Current plan'),
+              describe(pl.slippageAdjProfitUsd, pl.cashOnlyProfitUsd, pl.stressProfitUsd, pl.minDays, pl.maxDays)
+            ));
+            if (patient) results.appendChild(route(patient, trNow ? 'Sabırlı plan' : 'Patient plan'));
+            if (parallel) {
+              const title = `${money(parallel.budgets[0])} + ${money(parallel.budgets[1])}`;
+              results.appendChild(el('section', { className: 'basket-alternative-route' },
+                el('strong', null, `${trNow ? 'İki bağımsız sepet' : 'Two independent baskets'} · ${title}`),
+                describe(parallel.profitUsd, parallel.cashProfitUsd, parallel.stressProfitUsd, parallel.minDays, parallel.maxDays),
+                el('p', { className: 'strategy-data-note' }, trNow
+                  ? `İki sepetin toplamı. Her sepet kendi Steam alım ve çıkış tutarıyla hesaplandı. Kullanılan nakit ${money(parallel.spentUsd)}.`
+                  : `Combined result. Each basket uses its own Steam proceeds and exits. Cash used ${money(parallel.spentUsd)}.`),
+                ...parallel.plans.map((plan, i) => route(plan, `${trNow ? 'Sepet' : 'Basket'} ${i + 1} · ${money(parallel.budgets[i])}`))
+              ));
+            } else if (s.capitalUsd >= 1500) {
+              results.appendChild(el('p', { className: 'strategy-data-note' }, trNow
+                ? 'Bu filtrelerle, farklı ürünler kullanan iki kârlı sepet bulunamadı.'
+                : 'No two profitable baskets with separate products fit these filters.'));
+            }
+          } catch {
+            results.textContent = trNow ? 'Alternatifler hesaplanamadı. Tekrar deneyin.' : 'Alternatives could not be calculated. Try again.';
+          } finally {
+            button.disabled = false;
+          }
+        }, 120);
+      };
+      button.addEventListener('click', () => {
+        openComparisonKey = comparisonKey;
+        calculate();
+      });
+      if (openComparisonKey === comparisonKey) calculate();
+      return el('div', { className: 'execution-review' }, button, results);
+    };
+
     // BASKET MODE PANEL (when splitActive === true)
     if (basketHost) {
       clearNode(basketHost);
@@ -1616,9 +1701,21 @@ export function initCalculatorView(app) {
           renderVerifyQuotes([...pl.leg1Lines, ...pl.leg2Lines].map(({ item }) => item))
         ));
         basketHost.appendChild(renderMonteCarloStrip(basketMc, money, trNow));
+        if (app.market.sourceMode === 'snapshot') {
+          basketHost.appendChild(el('p', { className: 'strategy-caution' }, trNow
+            ? 'Canlı fiyatlar alınamadı. Hesap kayıtlı piyasa verisini kullanıyor.'
+            : 'Live quotes were unavailable. This plan uses the saved market snapshot.'));
+        }
+        basketHost.appendChild(renderAlternatives());
         basketHost.appendChild(el('div', { className: 'strategy-data-note num' }, trNow
           ? `Planlanan işlemler sonunda nakit kâr/zarar ${money(pl.cashOnlyProfitUsd, true)} · Kullanılan nakit ${money(pl.totalSpentUsd)} · Steam'de kalan ${money(pl.leftoverSteamUsd)}`
           : `Cash profit/loss after planned trades ${money(pl.cashOnlyProfitUsd, true)} · Cash deployed ${money(pl.totalSpentUsd)} · Remaining Steam balance ${money(pl.leftoverSteamUsd)}`));
+        const requiredCash = Math.ceil(pl.leg1Lines.reduce((sum, line) => sum + line.spentUsd + line.slippageUsd, 0) * 100) / 100;
+        if (requiredCash <= s.capitalUsd * 0.8) {
+          basketHost.appendChild(el('p', { className: 'strategy-data-note' }, trNow
+            ? `Bu planın alımları için fiyat kayması payıyla birlikte ${money(requiredCash)} gerekir. ${money(s.capitalUsd - requiredCash)} kullanılmaz.`
+            : `This plan needs ${money(requiredCash)} for purchases including slippage reserve. ${money(s.capitalUsd - requiredCash)} remains unused.`));
+        }
         if (pl.steamUsedPct < 70) {
           basketHost.appendChild(el('div', { className: 'strategy-caution' }, trNow
             ? `Çıkış sepeti Steam bakiyesinin %${pl.steamUsedPct.toFixed(0)} kadarını kullanıyor. ${money(pl.leftoverSteamUsd)} Steam'de kalıyor.`
