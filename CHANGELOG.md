@@ -1,5 +1,11 @@
 # Changelog
 
+## 12.4.0 - 2026-12-07
+
+- Show comparable net totals and a separately labeled difference when switching plans.
+- Keep case, fast and patient baskets discoverable when no single strategy fits.
+- Simplify plan panels and update the About explanation of cash, Steam balances and stress.
+
 ## 12.3.0 - 2026-12-07
 
 - Compare balanced, patient and separate half-budget baskets with individual profit and downside figures.

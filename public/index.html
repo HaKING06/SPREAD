@@ -61,7 +61,7 @@
           "description": "Zero-login, open-source CS2 two-way arbitrage calculator and live spread scanner comparing CSFloat and Youpin898 against the Steam Community Market with real 24h/7d/30d sales velocity and exact Valve cent fee math.",
           "featureList": [
             "Live CSFloat, Youpin898 and Steam spread scanner across 6,000+ bundled (including 354+ Doppler phases) & 20,000+ live-searchable CS2 skins & cases",
-            "SPREAD Agent V11 Smart Capital Strategy Advisor with real Steam 7d/30d clearing prices, Monte Carlo risk engine & Single vs Basket Meta-Arbitrator",
+            "SPREAD Agent compares single and basket plans with Steam sales evidence and price stress scenarios",
             "Exact Valve $0.01 + $0.01 minimum Steam fee solver",
             "14-day two-phase trade-hold cycle tracker with local SHA-256 JSON backup vault",
             "Zero Steam login, zero API keys, strict CSP client-side security"
@@ -522,7 +522,7 @@
             <span class="tip-badge" tabindex="0" data-i18n-tip="split.toggle.tip"
               data-tip="Splits large budgets across multiple buy &amp; parallel cashout skins instead of dumping 30x of a single skin — faster sells, less slippage &amp; lower 7D risk.">?</span>
             <button id="splitModeAgentPill" type="button" class="mode-agent-pill hidden"
-              data-i18n-title="tip.modeVerdict" title="SPREAD Agent V11 Single vs. Basket Head-to-Head Verdict"></button>
+              data-i18n-title="tip.modeVerdict" title="Compare single and basket plans"></button>
           </div>
 
           <div id="splitModeSelectors" class="basket-selectors hidden">
@@ -1520,7 +1520,7 @@
           </div>
           <div class="arch-arrow">→</div>
           <div class="arch-node is-mint">
-            <span class="arch-tag">STAGE 3 • SPREAD AGENT V11 (CLIENT)</span>
+            <span class="arch-tag">STAGE 3 • SPREAD AGENT (CLIENT)</span>
             <strong>Real Steam Clearing &amp; Monte Carlo</strong>
             <span class="txt-muted" style="font-size: 11px;">Real Steam 7d/30d Sales • Clearing Price • 500-Trial
               CVaR</span>
@@ -1539,84 +1539,16 @@
 
       <!-- Quantitative Engine Deep-Dive -->
       <div class="panel panel-pad">
-        <span class="pill pill-gold">SPREAD AGENT V11 • REAL STEAM SALES ENGINE &amp; DOPPLER PHASES</span>
-        <h3 style="margin-top: 8px; font-size: 17px;" data-i18n="about.mathTitle">Quantitative Engine Highlights</h3>
-
+        <h3 style="font-size: 17px;" data-i18n="about.mathTitle">How SPREAD evaluates plans</h3>
         <div class="quant-cards-grid" data-lang-only="en" style="margin-top: 12px;">
-          <div class="quant-card">
-            <strong>1. Real Steam 7d/30d Sales History &amp; Clearing-Price Engine (V11)</strong>
-            <p>Reads <strong>actual wear-matched Steam sales transactions</strong> (24h/7d/30d counts, last actual sale
-              price, 7d weighted average) instead of trusting phantom lowest asks. Auto-prices Step 1 at realistic
-              clearing value with 1-click switchers for Realistic Sell, Last Sale, Lowest Ask &amp; Instant Buy-Order.</p>
-          </div>
-          <div class="quant-card">
-            <strong>2. Full Doppler &amp; Gamma Doppler Phase Library (354+ Phases)</strong>
-            <p>Splits every Doppler &amp; Gamma Doppler knife/skin into exact <strong>Phase 1–4, Ruby, Sapphire, Emerald
-                &amp; Black Pearl</strong> with unique phase icons, exact CSFloat/Youpin/Buff163 phase pricing, direct
-              <code>def_index + paint_index</code> CSFloat deep-links, and Leg-2 gem overpay guards.</p>
-          </div>
-          <div class="quant-card">
-            <strong>3. Single vs. Basket Head-to-Head Meta-Arbitrator</strong>
-            <p>Evaluates <strong>both Single Mode (1→1) and Multi-Item Basket Mode</strong> simultaneously across
-              profit, 500-trial EV, CVaR 5% crash floor &amp; order-book volume absorption — advising honestly when to
-              open Basket Mode or close it for higher profit.</p>
-          </div>
-          <div class="quant-card">
-            <strong>4. Live Youpin898 Ask + Buy-Order &amp; 20,000+ Lookup</strong>
-            <p>Ingests 41,000+ live Youpin898 Ask &amp; Highest Buy-Order records with direct <code>templateId</code>
-              links, real CSFloat sales history graphs, and on-demand <code>/api/item-lookup</code> for rare knives
-              &amp; Dopplers.</p>
-          </div>
-          <div class="quant-card">
-            <strong>5. 500-Trial Fat-Tail Monte Carlo &amp; Auto-Rebalancer</strong>
-            <p>Simulates 500 correlated 7+7D trajectories for Profit Probability (<code>PoP %</code>), Expected Value
-              (<code>EV</code>), Worst-5% Crash (<code>CVaR</code>), Half-Kelly sizing, and flags thin Steam 7d sales
-              or Ask-over-Last-Sale illusions while auto-rebalancing desk baskets on add/remove.</p>
-          </div>
-          <div class="quant-card">
-            <strong>6. Owned Skin Optimizer &amp; Exact Valve Cent Math</strong>
-            <p>Load any skin you already own into Step 1 to compare Direct Cashout vs. Steam Arbitrage exits, backed by
-              exact Valve cent fee rules and <code>M₂</code> leftover-balance discounting.</p>
-          </div>
+          <div class="quant-card"><strong>Compare routes</strong><p>Single mode uses one product per step. Basket mode can use up to five entry and ten exit products. Case, patient and independent half-budget baskets offer different routes.</p></div>
+          <div class="quant-card"><strong>Read the profit figures</strong><p>Estimated net profit includes the modeled value of leftover Steam balance. Cash profit shows the result of the planned cash trades. The price-stress result illustrates adverse prices.</p></div>
+          <div class="quant-card"><strong>Check price evidence</strong><p>When available, the Agent checks completed Steam sales for the exact item and wear. It uses weekly and monthly turnover to size positions. The risk panel shows available evidence and price scenarios.</p></div>
         </div>
-
         <div class="quant-cards-grid hidden" data-lang-only="tr" style="margin-top: 12px;">
-          <div class="quant-card">
-            <strong>1. Gerçek Steam 7g/30g Satış Geçmişi &amp; Gerçekçi Satış Motoru (V11)</strong>
-            <p>Hayali en düşük Steam ilanına kanmak yerine <strong>Steam'in gerçek aşınma-eşleşmeli satış
-                işlemlerini</strong> (gerçek 24s/7g/30g satış adedi, son gerçekleşen satış fiyatı, 7g ağırlıklı
-              ortalama) okur; 1. adımı gerçekçi satış fiyatından hesaplayıp tek tıkla Gerçekçi Satış / Son Satış / En
-              Düşük İlan / Anında Sat arasında geçiş sunar.</p>
-          </div>
-          <div class="quant-card">
-            <strong>2. Tam Doppler &amp; Gamma Doppler Faz Kütüphanesi (354+ Faz)</strong>
-            <p>Her Doppler bıçağını ve Glock-18 Gamma Doppler'ı <strong>Phase 1–4, Ruby, Sapphire, Emerald &amp; Black
-                Pearl</strong> olarak ayrı ikon, ayrı CSFloat/Youpin/Buff163 faz fiyatı, direkt
-              <code>def_index + paint_index</code> CSFloat linki ve 2. adım gem korumasıyla modeller.</p>
-          </div>
-          <div class="quant-card">
-            <strong>3. Tekli vs. Sepet Kafa Kafaya Meta-Hakem</strong>
-            <p><strong>Tekli Mod (1→1) ile Çoklu Sepet Modu'nu</strong> her bütçede aynı anda kâr, 500 senaryolu EV,
-              CVaR %5 ve piyasa hacmi erime gününe göre kıyaslar; çıkış eşyası haftada 100+ satılan popüler skinse
-              sepeti kapatıp yüksek kâr almanı, tıkanma varsa sepeti açmanı tek tıkla önerir.</p>
-          </div>
-          <div class="quant-card">
-            <strong>4. Canlı Youpin898 Emir Defteri &amp; 20.000+ Global Arama</strong>
-            <p>41.000+ canlı Youpin898 Ask + Alım Emri (<code>ypo</code>) ve direkt <code>templateId</code> skin
-              linkleri, gerçek CSFloat satış grafiği ve nadir Doppler/bıçaklar için anlık <code>/api/item-lookup</code>
-              sorgusu sunar.</p>
-          </div>
-          <div class="quant-card">
-            <strong>5. 500 Senaryolu Monte Carlo &amp; Otomatik Sepet Dengeleyici</strong>
-            <p>7+7G takas kilidi boyunca 500 senaryoda <code>PoP %</code>, <code>EV</code>, <code>CVaR %5</code> ve
-              Half-Kelly hesaplar; zayıf 7g Steam hacmi ve ilan-son satış makasını uyarır, masada eşya çıkarınca
-              (<code>3 → 2</code>) kalan adetleri otomatik yeniden dengeler.</p>
-          </div>
-          <div class="quant-card">
-            <strong>6. Kendi Skinin İçin Plan &amp; Valve Cent Matematiği</strong>
-            <p>Elindeki herhangi bir skini 1. adıma koyduğunda doğrudan nakit pazar satışı ile Steam arbitrajını
-              kıyaslar; gerçek Valve cent komisyonu ve <code>M₂</code> bakiye iskontosuyla dürüst net kâr sunar.</p>
-          </div>
+          <div class="quant-card"><strong>Planları karşılaştır</strong><p>Tekli plan her adımda bir ürün kullanır. Sepet modunda 5 farklı alım ve 10 farklı çıkış ürünü seçilebilir. Kasa, sabırlı ve bağımsız yarım bütçeli sepetler farklı seçenekler sunar.</p></div>
+          <div class="quant-card"><strong>Kâr rakamlarını oku</strong><p>Tahmini net kâra Steam’de kalan bakiyenin hesaplanan değeri dahildir. Nakit kâr, planlanan nakit işlemlerinin sonucudur. Fiyat stresi, fiyatların aleyhe değiştiği bir senaryoyu gösterir.</p></div>
+          <div class="quant-card"><strong>Fiyat verisini kontrol et</strong><p>Agent, erişebildiğinde aynı ürün ve aşınma sınıfının gerçekleşen Steam satışlarına bakar. Adetleri haftalık ve aylık hacme göre belirler. Risk panelinde kullanılan veri ve fiyat senaryoları görünür.</p></div>
         </div>
 
         <div class="support-mail-bar" style="margin-top: 16px;">
@@ -1993,10 +1925,9 @@
               Souvenirs, and obscure collector capsules that look profitable on paper but rarely sell.</div>
           </div>
           <div class="fguide-row">
-            <span class="pill pill-mint">Trust 85%+ Score</span>
-            <div><strong>Composite Confidence Score (35–99%):</strong> Grades every strategy on real 24h/7d sales speed,
-              active buy orders, pattern/float sensitivity, and anomaly checks. Aim for <strong>80%+</strong> for smooth
-              loops.</div>
+            <span class="pill pill-mint">Plan score</span>
+            <div><strong>Plan score out of 100</strong> ranks options using liquidity, prices and execution risk.
+              The risk panel shows the modeled scenarios separately.</div>
           </div>
         </div>
 
@@ -2040,10 +1971,9 @@
               olmayan StatTrak™, Hatıra ve ölü koleksiyon kapsüllerini otomatik gizler.</div>
           </div>
           <div class="fguide-row">
-            <span class="pill pill-mint">Güven %85+ Skoru</span>
-            <div><strong>Gerçekçilik ve Güven Puanı (%35–%99):</strong> 24s/7g gerçek satış hızı, anında alım emirleri,
-              desen/float hassasiyeti ve fiyat anomalilerine göre hesaplanır. Sorunsuz döngüler için
-              <strong>%80+</strong> hedefleyin.
+            <span class="pill pill-mint">Plan puanı</span>
+            <div><strong>100 üzerinden plan puanı</strong> likidite, fiyat ve işlem riskine göre seçenekleri sıralar.
+              Risk panelinde model senaryoları ayrıca görünür.
             </div>
           </div>
         </div>

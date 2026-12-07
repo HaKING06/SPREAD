@@ -81,7 +81,7 @@ export const DICT = {
     'adv.style.LOW_QTY': 'Few Items (≤10)',
     'adv.style.FAST': 'Fastest Cash',
     'adv.style.CASES': 'Cases Only',
-    'adv.style.PATIENT': 'High Profit / Knives',
+    'adv.style.PATIENT': 'Patient',
     'adv.maxQty': 'Max Items:',
     'adv.auto': 'Auto',
     'adv.qtyUnit': 'items',
@@ -99,7 +99,7 @@ export const DICT = {
     'adv.maxLabel': 'Max',
     'adv.eff': 'Used',
     'adv.speedLbl': 'Speed',
-    'adv.conf': 'Trust',
+    'adv.conf': 'Plan score',
     'split.toggle': '🔀 Multi-Item Split Mode',
     'split.toggle.tip': 'Splits large budgets across multiple buy & parallel cashout skins instead of dumping 30x of a single skin — faster sells, less slippage & lower 7D risk.',
     'split.buyLbl': 'Step 1 Buy Items:',
@@ -281,10 +281,10 @@ export const DICT = {
     'about.t4.d': 'Unlike naive spread tables that push dead capsules or manipulated floats, SPREAD cross-checks 24h/7d/30d sales volume, Bid/Ask depth, and Steam price history.',
     'about.pipeTitle': 'Live Multi-Source Data Pipeline (Cloudflare Edge)',
     'about.pipeDesc': 'Every 5 minutes, our open-source Cloudflare Worker aggregates 7 independent public feeds into a normalized 6,000+ item quant matrix (including 354+ Doppler phases), plus 20,000+ global live lookup and real Steam 7d/30d & CSFloat sales verification:',
-    'about.mathTitle': 'Quantitative Engine Highlights',
+    'about.mathTitle': 'How SPREAD evaluates plans',
 
     // Filter Guide Modal
-    'fguide.title': 'ⓘ Strategy Filters & Confidence Score Explained',
+    'fguide.title': 'ⓘ Strategy filters and plan scores',
     'fguide.intro': 'New to CS2 arbitrage? Here is what each filter and metric inside the Strategy Advisor means in plain language:',
 
     // Command Palette, Share, Support, Vault & Footer
@@ -371,7 +371,7 @@ export const DICT = {
     'tip.share': 'Share this arbitrage configuration via URL',
     'tip.maxQty': 'Maximum units to purchase in Step 1',
     'tip.speed': 'How fast recommended skins sell in real trading',
-    'tip.modeVerdict': 'SPREAD Agent V11 Single vs. Basket Head-to-Head Verdict',
+    'tip.modeVerdict': 'Compare single and basket plans',
     'tip.leg1Mult': 'Leg 1 Steam Balance Multiplier',
     'tip.leg2Mult': 'Leg 2 Cashout Multiplier',
     'tip.antiManip': 'Uses realistic Steam sales history + min(24h, 7d, 30d) to filter artificial Steam spikes',
@@ -450,7 +450,7 @@ export const DICT = {
     'adv.style.LOW_QTY': 'Az İşlem (≤10)',
     'adv.style.FAST': 'En Hızlı Nakit',
     'adv.style.CASES': 'Sadece Kasalar',
-    'adv.style.PATIENT': 'Yüksek Kâr / Bıçak',
+    'adv.style.PATIENT': 'Sabırlı',
     'adv.maxQty': 'En Fazla Adet:',
     'adv.auto': 'Otomatik',
     'adv.qtyUnit': 'adet',
@@ -468,7 +468,7 @@ export const DICT = {
     'adv.maxLabel': 'Maks',
     'adv.eff': 'Verim',
     'adv.speedLbl': 'Hız',
-    'adv.conf': 'Güven',
+    'adv.conf': 'Plan puanı',
     'split.toggle': '🔀 Sepet / Bölme Modu',
     'split.toggle.tip': 'Yüksek bütçede 30x tek eşya satmak yerine birden fazla likit eşyaya böler — paralel satışla süreyi kısaltır, kaymayı ve 7G fiyat riskini azaltır.',
     'split.buyLbl': 'Alınacak Çeşit (1. Yön):',
@@ -650,10 +650,10 @@ export const DICT = {
     'about.t4.d': 'Ölü kapsül veya manipüle edilmiş fiyatları öneren basit tabloların aksine 24s/7g/30g satış hacmini, Bid/Ask derinliğini ve 90g fiyat geçmişini çapraz doğrular.',
     'about.pipeTitle': 'Canlı Çok Kaynaklı Veri Hattı (Cloudflare Edge)',
     'about.pipeDesc': 'Açık kaynaklı Cloudflare Worker\'ımız 5 dakikada bir 7 bağımsız genel piyasa kaynağını 6.000+ eşyalık matriste (354+ Doppler fazı dahil) birleştirir; 20.000+ canlı global arama ve gerçek Steam 7g/30g + CSFloat satış geçmişi doğrulaması yapar:',
-    'about.mathTitle': 'Kantitatif Motor Özellikleri',
+    'about.mathTitle': 'SPREAD planları nasıl değerlendirir?',
 
     // Filter Guide Modal
-    'fguide.title': 'ⓘ Strateji Filtreleri ve Güven Skoru Rehberi',
+    'fguide.title': 'ⓘ Strateji filtreleri ve plan puanı',
     'fguide.intro': 'CS2 arbitrajında yeni misin? Strateji Danışmanı\'ndaki her filtrenin ve skorun ne işe yaradığını sade şekilde aşağıda görebilirsin:',
 
     // Command Palette, Share, Support, Vault & Footer
@@ -740,7 +740,7 @@ export const DICT = {
     'tip.share': 'Bu arbitraj kurulumunu URL ile paylaş',
     'tip.maxQty': '1. Adımda alınacak maksimum eşya adedi',
     'tip.speed': 'Önerilen skinlerin gerçek piyasada ne kadar hızlı satıldığı',
-    'tip.modeVerdict': 'SPREAD Agent V11 Tekli vs. Sepet Kararı',
+    'tip.modeVerdict': 'Tekli ve sepet planlarını karşılaştır',
     'tip.leg1Mult': '1. Adım Steam Bakiye Çarpanı',
     'tip.leg2Mult': '2. Adım Nakit Dönüş Çarpanı',
     'tip.antiManip': 'Yapay Steam fiyat sıçramalarını elemek için gerçek Steam satış geçmişi + min(24s, 7g, 30g) kullanır',

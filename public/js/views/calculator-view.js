@@ -18,9 +18,7 @@ import {
 } from '../core/math-engine.js';
 import {
   computeBasketLoopMetrics,
-  computeSinglePairRisk,
   estimateBasketReality,
-  evaluateModeArbitration,
   optimizeArbitrageForOwnedLeg1,
   optimizeMultiItemBasket,
   optimizeParallelBaskets,
@@ -1195,7 +1193,8 @@ export function initCalculatorView(app) {
 
     const matchMeta = document.getElementById('advisorFilterStatus');
     if (matchMeta) {
-      matchMeta.textContent = `${advisor.strategies.length} ${t('adv.stratsCount')} • ${t('adv.maxLabel')} ${advisor.effectiveMaxQ1}`;
+      matchMeta.textContent = s.splitMode ? (isTr() ? 'Sepet modunda' : 'Basket mode')
+        : `${advisor.strategies.length} ${t('adv.stratsCount')}`;
     }
 
     const entryMarket = s.marketplace;
@@ -1267,8 +1266,8 @@ export function initCalculatorView(app) {
     // ALWAYS evaluate Basket Mode alongside Single Mode so Agent can compare both head-to-head!
     const basketFilters = {
       ...advisorFilters,
-      buyCount: splitActive ? Number(s.splitBuyCount) || 0 : 0,
-      sellCount: splitActive ? Number(s.splitSellCount) || 0 : 0,
+      buyCount: Number(s.splitBuyCount) || 0,
+      sellCount: Number(s.splitSellCount) || 0,
       requireMulti: true,
       anchorLeg1Name: ap?.leg1?.item?.n || ''
     };
@@ -1286,8 +1285,6 @@ export function initCalculatorView(app) {
         marketplace: s.marketplace
       })
       : null;
-
-    const modeVerdict = evaluateModeArbitration(ap, basketRes, singleMc, basketMc, s.capitalUsd, evalOpts, money);
 
     const switchSplitMode = (enable, resetAuto = false) => {
       app.settings.splitMode = Boolean(enable);
@@ -1309,59 +1306,43 @@ export function initCalculatorView(app) {
       );
     };
 
-    // Hydrate live Agent Mode Pill right next to the Sepet / Bölme Modu toggle switch
     if (modePillEl) {
-      if (modeVerdict.togglePill) {
-        modePillEl.textContent = modeVerdict.togglePill;
-        modePillEl.className = `mode-agent-pill num ${modeVerdict.togglePillCls}`;
-        modePillEl.title = trNow
-          ? modeVerdict.verdict === 'PREFER_SINGLE'
-            ? 'SPREAD Agent V11 Tekli vs. Sepet Kararı — Tekli Mod önde, tıklayıp geçebilirsin'
-            : modeVerdict.verdict === 'PREFER_BASKET'
-              ? 'SPREAD Agent V11 Tekli vs. Sepet Kararı — Sepet Modu önde, tıklayıp açabilirsin'
-              : 'SPREAD Agent V11 Tekli vs. Sepet Kararı — tıklayıp mod değiştir'
-          : modeVerdict.verdict === 'PREFER_SINGLE'
-            ? 'SPREAD Agent V11 Single vs. Basket Verdict — Single Mode leads, click to switch'
-            : modeVerdict.verdict === 'PREFER_BASKET'
-              ? 'SPREAD Agent V11 Single vs. Basket Verdict — Basket Mode leads, click to open'
-              : 'SPREAD Agent V11 Single vs. Basket Verdict — click to toggle mode';
-        modePillEl.onclick = () => {
-          if (modeVerdict.verdict === 'PREFER_SINGLE') {
-            if (app.settings.splitMode) switchSplitMode(false, false);
-          } else if (modeVerdict.verdict === 'PREFER_BASKET') {
-            if (!app.settings.splitMode) switchSplitMode(true, true);
-          } else {
-            switchSplitMode(!app.settings.splitMode, !app.settings.splitMode);
-          }
-        };
-      } else {
-        modePillEl.className = 'mode-agent-pill hidden';
-        modePillEl.textContent = '';
-        modePillEl.onclick = null;
-      }
+      modePillEl.textContent = trNow ? 'Planları karşılaştır' : 'Compare plans';
+      modePillEl.className = `mode-agent-pill${ap || pl ? '' : ' hidden'}`;
+      modePillEl.title = modePillEl.textContent;
+      modePillEl.onclick = () => {
+        const comparison = document.querySelector('.agent-plan-comparison');
+        if (comparison) comparison.scrollIntoView({ block: 'center' });
+        else if (!splitActive && pl) switchSplitMode(true);
+      };
     }
 
-    const renderModeVerdictBar = (banner) => {
-      if (!banner) return null;
-      const isPrimaryAction = banner.tone === 'is-single-win' || banner.tone === 'is-basket-win';
-      return el(
-        'div',
-        { className: `mode-verdict-bar ${banner.tone}` },
-        el(
-          'div',
-          { className: 'mode-verdict-copy' },
-          el('div', { className: 'mode-verdict-title' }, banner.title),
-          el('div', { className: 'mode-verdict-detail' }, banner.detail)
-        ),
-        el(
-          'button',
-          {
-            type: 'button',
-            className: `btn btn-sm ${isPrimaryAction ? 'btn-primary' : 'btn-ghost'}`,
-            onClick: () => switchSplitMode(banner.targetSplitMode, banner.targetSplitMode)
-          },
-          banner.ctaLabel
-        )
+    const renderPlanComparison = () => {
+      const single = ap?.slippageAdjProfit;
+      const basket = pl?.slippageAdjProfitUsd;
+      const hasBoth = Number.isFinite(single) && Number.isFinite(basket);
+      const difference = hasBoth ? basket - single : 0;
+      const option = (isBasket, value) => {
+        const active = isBasket === splitActive;
+        const name = isBasket ? (trNow ? 'Sepet planı' : 'Basket plan') : (trNow ? 'Tekli plan' : 'Single plan');
+        return el('div', { className: `agent-plan-option${active ? ' is-current' : ''}` },
+          el('strong', null, name),
+          el('span', { className: 'num' }, Number.isFinite(value)
+            ? money(value, true) : (trNow ? 'Uygun plan yok' : 'No matching plan')),
+          !active && Number.isFinite(value)
+            ? el('button', { className: 'btn btn-sm', type: 'button', onClick: () => switchSplitMode(isBasket) },
+              isBasket ? (trNow ? 'Sepet planını göster' : 'View basket plan') : (trNow ? 'Tekli planı göster' : 'View single plan'))
+            : null
+        );
+      };
+      return el('section', { className: 'agent-plan-comparison' },
+        el('h4', null, trNow ? 'Planları karşılaştır · Tahmini net kâr' : 'Compare plans · Estimated net profit'),
+        el('div', { className: 'agent-plan-options' }, option(false, single), option(true, basket)),
+        hasBoth && Math.abs(difference) >= 0.01
+          ? el('p', { className: 'strategy-data-note' }, trNow
+            ? `Fark: ${money(Math.abs(difference))} · ${difference > 0 ? 'Sepet planı daha yüksek' : 'Tekli plan daha yüksek'}`
+            : `Difference: ${money(Math.abs(difference))} · ${difference > 0 ? 'Basket plan is higher' : 'Single plan is higher'}`)
+          : null
       );
     };
 
@@ -1557,6 +1538,9 @@ export function initCalculatorView(app) {
               minSpeed: 'MODERATE'
             };
             const patient = optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, patientFilters)?.plan;
+            const cases = optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, {
+              ...comparisonFilters, style: 'CASES'
+            })?.plan;
             const parallel = optimizeParallelBaskets(app.items, evalOpts, s.capitalUsd, comparisonFilters);
             clearNode(results);
             const comparedAt = new Date().toLocaleTimeString(trNow ? 'tr-TR' : 'en-US', { hour: '2-digit', minute: '2-digit' });
@@ -1568,6 +1552,10 @@ export function initCalculatorView(app) {
               describe(pl.slippageAdjProfitUsd, pl.cashOnlyProfitUsd, pl.stressProfitUsd, pl.minDays, pl.maxDays)
             ));
             if (patient) results.appendChild(route(patient, trNow ? 'Sabırlı plan' : 'Patient plan'));
+            if (cases) results.appendChild(route(cases, trNow ? 'Kasa al-sat sepeti' : 'Case trading basket'));
+            else results.appendChild(el('p', { className: 'strategy-data-note' }, trNow
+              ? 'Bu filtrelerle kârlı bir kasa sepeti bulunamadı.'
+              : 'No profitable case basket fits these filters.'));
             if (parallel) {
               const title = `${money(parallel.budgets[0])} + ${money(parallel.budgets[1])}`;
               results.appendChild(el('section', { className: 'basket-alternative-route' },
@@ -1642,21 +1630,8 @@ export function initCalculatorView(app) {
               : `${pl.k1} Buy → ${pl.k2} Sell`;
 
         const bpChips = [
-          trNow
-            ? `Günde +%${pl.roiPerDay.toFixed(2)} (~${pl.minDays}–${pl.maxDays}G)`
-            : `+${pl.roiPerDay.toFixed(2)}%/day (~${pl.minDays}–${pl.maxDays}d)`,
-          trNow
-            ? `Bugünkü alış emriyle: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))}`
-            : `At current bids: ${(pl.instantFloorProfitUsd == null ? '—' : money(pl.instantFloorProfitUsd, true))}`,
-          trNow
-            ? `Fiyat stresi: ${money(pl.stressProfitUsd, true)}`
-            : `Price stress: ${money(pl.stressProfitUsd, true)}`,
-          trNow
-            ? `Aktif Sermaye: %${pl.deployedCashPct.toFixed(0)} • Steam %${pl.steamUsedPct.toFixed(0)}`
-            : `Cash Deployed: ${pl.deployedCashPct.toFixed(0)}% • Steam ${pl.steamUsedPct.toFixed(0)}%`,
-          trNow
-            ? `Kayma: %${pl.totalSlippagePct.toFixed(2)} • Risk ±%${pl.risk.sigma14dPct.toFixed(1)}`
-            : `Slippage: ${pl.totalSlippagePct.toFixed(2)}% • Vol ±${pl.risk.sigma14dPct.toFixed(1)}%`
+          trNow ? `Tahmini süre ~${pl.minDays}–${pl.maxDays} gün` : `Estimated time ~${pl.minDays}–${pl.maxDays} days`,
+          trNow ? `Fiyat stresi ${money(pl.stressProfitUsd, true)}` : `Price stress ${money(pl.stressProfitUsd, true)}`
         ];
 
         basketHost.appendChild(
@@ -1669,7 +1644,8 @@ export function initCalculatorView(app) {
               el(
                 'div',
                 { className: 'agent-head' },
-                el('span', { className: 'agent-badge' }, el('span', { className: 'agent-pulse' }), t('split.badge')),
+                el('span', { className: 'agent-badge' }, el('span', { className: 'agent-pulse' }), advisorFilters.style === 'CASES' ? (trNow ? 'Kasa al-sat sepeti' : 'Case trading basket')
+                  : (trNow ? 'Sepet önerisi' : 'Basket recommendation')),
                 el('span', { className: 'pill pill-ice num' }, reqLabel),
 
               ),
@@ -1700,11 +1676,13 @@ export function initCalculatorView(app) {
           )
         );
 
-        basketHost.appendChild(el('div', { className: 'execution-review' },
+        basketHost.appendChild(renderPlanComparison());
+        basketHost.appendChild(el('details', { className: 'agent-risk-details' },
+          el('summary', null, trNow ? 'Risk ve fiyat verisi' : 'Risk and price data'),
           renderExecutionSummary(pl.execution),
+          renderMonteCarloStrip(basketMc, money, trNow),
           renderVerifyQuotes([...pl.leg1Lines, ...pl.leg2Lines].map(({ item }) => item))
         ));
-        basketHost.appendChild(renderMonteCarloStrip(basketMc, money, trNow));
         if (app.market.sourceMode === 'snapshot') {
           basketHost.appendChild(el('p', { className: 'strategy-caution' }, trNow
             ? 'Canlı fiyatlar alınamadı. Hesap kayıtlı piyasa verisini kullanıyor.'
@@ -1729,42 +1707,6 @@ export function initCalculatorView(app) {
           basketHost.appendChild(el('div', { className: 'strategy-caution' }, trNow
             ? `Bu sepet, fiyat stresi senaryosunda ${money(Math.abs(pl.stressProfitUsd))} zarar gösteriyor.`
             : `This basket shows a ${money(Math.abs(pl.stressProfitUsd))} loss under price stress.`));
-        }
-
-        // V9 Head-to-Head Single vs Basket Verdict inside Basket Mode (e.g. "Close Basket Mode -> +$58 more profit!")
-        if (modeVerdict.basketBanner) {
-          basketHost.appendChild(renderModeVerdictBar(modeVerdict.basketBanner));
-        }
-
-        if (basketRes.agentBetterAlt) {
-          const alt = basketRes.agentBetterAlt;
-          basketHost.appendChild(
-            el(
-              'div',
-              { className: 'basket-advice-strip' },
-              el('span', null, `💡 ${alt.reason}`),
-              el(
-                'button',
-                {
-                  type: 'button',
-                  className: 'btn btn-sm btn-primary',
-                  onClick: () => {
-                    app.settings.splitBuyCount = alt.k1;
-                    app.settings.splitSellCount = alt.k2;
-                    app.saveSettings();
-                    syncInputsFromSettings();
-                    renderAdvisorSection();
-                    app.toast(
-                      isTr()
-                        ? `Agent önerisi uygulandı: ${alt.k1} Al → ${alt.k2} Sat`
-                        : `Applied Agent recommendation: ${alt.k1} Buy → ${alt.k2} Sell`
-                    );
-                  }
-                },
-                trNow ? `${alt.k1} Al → ${alt.k2} Sat Uygula` : `Switch to ${alt.k1} Buy → ${alt.k2} Sell`
-              )
-            )
-          );
         }
 
         basketHost.appendChild(
@@ -1881,17 +1823,11 @@ export function initCalculatorView(app) {
         agentHost.classList.add('hidden');
       } else {
         agentHost.classList.remove('hidden');
-        const pairRisk = computeSinglePairRisk(ap, s.capitalUsd);
         const isActivePick =
           !s.activeBasket &&
           s.leg1.name.toLowerCase() === ap.leg1.item.n.toLowerCase() &&
           s.leg2.name.toLowerCase() === ap.leg2.item.n.toLowerCase();
-        const reasonsWithPop = [
-          ...brief.reasons.slice(0, 4),
-          trNow
-            ? `Kâr İhtimali %${pairRisk.popPct.toFixed(1)} (±%${pairRisk.sigma14dPct.toFixed(1)})`
-            : `Profit Prob ${pairRisk.popPct.toFixed(1)}% (±${pairRisk.sigma14dPct.toFixed(1)}%)`
-        ];
+        const reasonsWithPop = brief.reasons.slice(0, 3);
 
         // Build full visual blueprint lines for Step 1 & Step 2 (matches Basket Mode's premium look!)
         const l1DailySingle = ap.leg1.item?.stHist
@@ -1966,8 +1902,8 @@ export function initCalculatorView(app) {
               el(
                 'div',
                 { className: 'agent-profit-big num txt-mint' },
-                `${money(ap.c1.netProfit, true)} `,
-                el('small', null, `(${fmtPct(ap.c1.netRoiPct, true)})`)
+                `${money(ap.slippageAdjProfit, true)} `,
+                el('small', null, `(${fmtPct(ap.slippageAdjRoi, true)})`)
               ),
               el(
                 'span',
@@ -1980,48 +1916,13 @@ export function initCalculatorView(app) {
           )
         );
 
-        agentHost.appendChild(el('div', { className: 'execution-review' },
+        agentHost.appendChild(renderPlanComparison());
+        agentHost.appendChild(el('details', { className: 'agent-risk-details' },
+          el('summary', null, trNow ? 'Risk ve fiyat verisi' : 'Risk and price data'),
           renderExecutionSummary(ap.execution),
+          renderMonteCarloStrip(singleMc, money, trNow),
           renderVerifyQuotes([ap.leg1.item, ap.leg2.item])
         ));
-        agentHost.appendChild(renderMonteCarloStrip(singleMc, money, trNow));
-
-        // V9 Head-to-Head Mode Arbitrator Verdict (Honest Single vs Basket Comparison!)
-        if (modeVerdict.singleBanner) {
-          agentHost.appendChild(renderModeVerdictBar(modeVerdict.singleBanner));
-        } else if (brief.knapsackLane2) {
-          agentHost.appendChild(
-            el(
-              'div',
-              { className: 'mode-verdict-bar is-basket-win' },
-              el(
-                'div',
-                { className: 'mode-verdict-copy' },
-                el(
-                  'div',
-                  { className: 'mode-verdict-title' },
-                  trNow ? '🧩 Boşta Kalan Nakit Fırsatı' : '🧩 Idle Cash Deployment Opportunity'
-                ),
-                el(
-                  'div',
-                  { className: 'mode-verdict-detail' },
-                  trNow
-                    ? `Artan ${money(brief.knapsackLane2.idleCashUsd)} nakit boşta kalmasın: +${brief.knapsackLane2.pair.c1.q1}x ${brief.knapsackLane2.pair.leg1.item.n} ekleyerek toplam kârı ${money(brief.knapsackLane2.combinedProfitUsd, true)} (${fmtPct(brief.knapsackLane2.combinedRoiPct, true)}) yapabilirsin.`
-                    : `Deploy idle ${money(brief.knapsackLane2.idleCashUsd)} cash: add ${brief.knapsackLane2.pair.c1.q1}x ${brief.knapsackLane2.pair.leg1.item.n} to lift total profit to ${money(brief.knapsackLane2.combinedProfitUsd, true)} (${fmtPct(brief.knapsackLane2.combinedRoiPct, true)}).`
-                )
-              ),
-              el(
-                'button',
-                {
-                  type: 'button',
-                  className: 'btn btn-sm btn-primary',
-                  onClick: () => switchSplitMode(true, true)
-                },
-                trNow ? '🔀 Sepet Modunu Aç →' : '🔀 Open Basket Mode →'
-              )
-            )
-          );
-        }
 
         // Visual 2-Column Step 1 & Step 2 Skin Blueprint (High-Res Skin Images + Directional Stats!)
         agentHost.appendChild(
@@ -2154,13 +2055,28 @@ export function initCalculatorView(app) {
     // Up to 6 Smart Strategy Cards
     clearNode(strategiesGrid);
     if (advisor.strategies.length === 0) {
-      strategiesGrid.appendChild(
-        el(
-          'div',
-          { className: 'txt-muted', style: { gridColumn: '1 / -1', fontSize: '12.5px', padding: '12px 4px' } },
-          t('adv.empty')
+      const choices = [
+        ['ALL', trNow ? 'Karma sepet' : 'Mixed basket'],
+        ['CASES', trNow ? 'Kasa al-sat' : 'Case trading'],
+        ['FAST', trNow ? 'Hızlı çıkış' : 'Fast exit'],
+        ['PATIENT', trNow ? 'Sabırlı plan' : 'Patient plan']
+      ];
+      strategiesGrid.appendChild(el('div', { className: 'agent-strategy-choices' },
+        el('strong', null, trNow ? 'Sepet türleri' : 'Basket styles'),
+        el('div', { className: 'agent-plan-actions' },
+          ...choices.map(([style, label]) => el('button', {
+            className: 'btn btn-sm', type: 'button', onClick: () => {
+              if (!app.settings.splitMode) {
+                app.settings.splitMode = true;
+                app.saveSettings();
+                syncInputsFromSettings();
+              }
+              document.querySelector(`[data-adv-style="${style}"]`)?.click();
+              basketHost?.scrollIntoView({ block: 'start' });
+            }
+          }, label))
         )
-      );
+      ));
     } else {
       const tr = isTr();
       for (const st of advisor.strategies) {
@@ -2282,7 +2198,7 @@ export function initCalculatorView(app) {
             el(
               'span',
               { className: 'num txt-mint', style: { fontWeight: '700', fontSize: '13.5px' } },
-              `${money(p.c1.netProfit, true)} (${fmtPct(p.c1.netRoiPct, true)})`
+              `${money(p.slippageAdjProfit, true)} (${fmtPct(p.slippageAdjRoi, true)})`
             )
           ),
           el(
@@ -2305,7 +2221,7 @@ export function initCalculatorView(app) {
             p.leg1.m.vsBuffPct !== null && p.leg1.m.vsBuffPct <= 2.5
               ? el('span', { className: 'txt-mint', title: tr ? 'Buff163 küresel nakit fiyatına göre fark' : 'vs Buff163 global cash benchmark' }, `Buff ${p.leg1.m.vsBuffPct <= 0 ? '' : '+'}${p.leg1.m.vsBuffPct.toFixed(1)}%`)
               : el('span', null, `${t('adv.eff')} ${tr ? '%' : ''}${p.utilizedPct.toFixed(0)}${tr ? '' : '%'}`),
-            el('span', { className: confCls }, `${t('adv.conf')} ${tr ? '%' : ''}${p.confidenceScore}${tr ? '' : '%'}`)
+            el('span', { className: confCls }, `${t('adv.conf')} ${p.confidenceScore}/100`)
           ),
           el(
             'button',

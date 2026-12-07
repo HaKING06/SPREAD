@@ -45,11 +45,11 @@ export function initAboutView(app) {
           : `${app.items.length.toLocaleString('en-US')} bundled skins + on-demand live lookup for rare knives & Dopplers`
       },
       {
-        title: tr ? 'SPREAD Agent V11 • Gerçek Satış & Doppler Fazları' : 'SPREAD Agent V11 • Clearing-Price & Doppler Phases',
+        title: tr ? 'SPREAD Agent • Plan karşılaştırması' : 'SPREAD Agent • Plan comparison',
         status: 'OK',
         sub: tr
-          ? 'Gerçek Steam son satışa dayalı fiyatlama (hayali ilan koruması), 354+ canlı Doppler/Gamma Doppler fazı, Tekli vs. Sepet Meta-Hakem ve 500 sim. Monte Carlo CVaR'
-          : 'Real Steam recent-sales clearing engine (phantom ask guard), 354+ live Doppler/Gamma Doppler phases, Single vs. Basket Meta-Arbitrator & 500-sim Monte Carlo CVaR'
+          ? 'Tekli plan, karma sepet, kasa sepeti ve ayrı yarım bütçeler. Tahmini net, nakit ve stres sonuçları ayrı gösterilir.'
+          : 'Single routes, mixed baskets, case baskets and independent half-budget plans. Estimated net, cash and stress are shown separately.'
       },
       {
         title: tr ? 'Youpin898 Canlı Emir Defteri + Direkt ID' : 'Youpin898 Live Order Book + Direct IDs',
@@ -62,8 +62,8 @@ export function initAboutView(app) {
         title: tr ? 'Skinport + Market.CSGO + ByMykel' : 'Skinport + Market.CSGO + ByMykel',
         status: 'OK',
         sub: tr
-          ? `${velCount.toLocaleString('tr-TR')} eşya hacim doğrulamalı • Son senkronizasyon: ${fmtRelativeTime(app.market.updatedAt)}`
-          : `${velCount.toLocaleString('en-US')} items volume-verified • Last sync: ${fmtRelativeTime(app.market.updatedAt)}`
+          ? `${velCount.toLocaleString('tr-TR')} eşya için hacim göstergesi • Son senkronizasyon: ${fmtRelativeTime(app.market.updatedAt)}`
+          : `${velCount.toLocaleString('en-US')} items with volume indicators • Last sync: ${fmtRelativeTime(app.market.updatedAt)}`
       }
     ];
 
