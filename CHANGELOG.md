@@ -1,5 +1,11 @@
 # Changelog
 
+## 12.2.0 - 2026-12-07
+
+- Compare large and partial budget allocations using net dollar profit after slippage, and combine profitable routes with separate order books.
+- Expand the search across product counts and allow deeper, consistently liquid markets to take larger lots.
+- Show planned cash profit beside the remaining Steam balance.
+
 ## 12.1.0 - 2026-12-07
 
 - Support five entry products and ten exit products in the Agent, desk, share links and Tracker.

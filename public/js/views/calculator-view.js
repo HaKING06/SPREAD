@@ -1597,8 +1597,8 @@ export function initCalculatorView(app) {
               el(
                 'div',
                 { className: 'agent-profit-big num txt-mint' },
-                `${money(pl.netProfitUsd, true)} `,
-                el('small', null, `(${fmtPct(pl.netRoiPct, true)})`)
+                `${money(pl.slippageAdjProfitUsd, true)} `,
+                el('small', null, `(${fmtPct(pl.slippageAdjRoiPct, true)})`)
               ),
               el(
                 'span',
@@ -1616,6 +1616,9 @@ export function initCalculatorView(app) {
           renderVerifyQuotes([...pl.leg1Lines, ...pl.leg2Lines].map(({ item }) => item))
         ));
         basketHost.appendChild(renderMonteCarloStrip(basketMc, money, trNow));
+        basketHost.appendChild(el('div', { className: 'strategy-data-note num' }, trNow
+          ? `Planlanan işlemler sonunda nakit kâr/zarar ${money(pl.cashOnlyProfitUsd, true)} · Kullanılan nakit ${money(pl.totalSpentUsd)} · Steam'de kalan ${money(pl.leftoverSteamUsd)}`
+          : `Cash profit/loss after planned trades ${money(pl.cashOnlyProfitUsd, true)} · Cash deployed ${money(pl.totalSpentUsd)} · Remaining Steam balance ${money(pl.leftoverSteamUsd)}`));
         if (pl.steamUsedPct < 70) {
           basketHost.appendChild(el('div', { className: 'strategy-caution' }, trNow
             ? `Çıkış sepeti Steam bakiyesinin %${pl.steamUsedPct.toFixed(0)} kadarını kullanıyor. ${money(pl.leftoverSteamUsd)} Steam'de kalıyor.`

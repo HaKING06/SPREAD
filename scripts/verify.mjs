@@ -404,6 +404,9 @@ async function main() {
     const withBurst = getSaleCapacity({ ...glove, st24: 44, st7: 50, st30: 102 }, 'CSFLOAT', 1);
     const opts = { marketplace: 'CSFLOAT', sellFeePct: 2, steamFeeMode: 'EXACT_VALVE', conservativeSteamPrice: true };
     const plan = optimizeMultiItemBasket(mergedSample, opts, 5000, { requireMulti: true, buyCount: 5, sellCount: 10 })?.plan;
+    const small = optimizeMultiItemBasket(mergedSample, opts, 1000, { requireMulti: true })?.plan;
+    const middle = optimizeMultiItemBasket(mergedSample, opts, 2000, { requireMulti: true })?.plan;
+    const large = optimizeMultiItemBasket(mergedSample, opts, 5000, { requireMulti: true })?.plan;
     const rebuilt = rebalanceBasketLeg(
       [{ name: glove.n, qty: 42, marketUsd: 115, steamUsd: 172.49 },
         { name: 'Shadow Case', qty: 1, marketUsd: 1, steamUsd: 1.5 }], [], 1, 5000, opts,
@@ -417,6 +420,9 @@ async function main() {
       }
     });
     if (plan?.k1 === 5 && plan.k2 === 10 && plan.totalSpentUsd <= 5000
+      && small && middle && large && large.slippageAdjProfitUsd >= Math.max(small.slippageAdjProfitUsd, middle.slippageAdjProfitUsd)
+      && large.cashOnlyProfitUsd <= large.slippageAdjProfitUsd + 0.01
+      && new Set([...large.leg1Lines, ...large.leg2Lines].map(({ item }) => item.n)).size === large.k1 + large.k2
       && plan.totalSteamUsedUsd <= plan.totalNetSteamUsd
       && plan.leg1Lines.every((l) => l.qty <= getSaleCapacity(l.item, 'CSFLOAT', 1).qty)
       && plan.leg2Lines.every((l) => l.qty <= getSaleCapacity(l.item, 'CSFLOAT', 2).qty)

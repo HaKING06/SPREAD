@@ -21,6 +21,9 @@ export function getSaleCapacity(item, marketplace, leg) {
   const daily = Math.min(monthRate, weekRate);
   const rare = isRareTradeItem(item);
   if (observed && (month === 0 || month <= today)) return { daily, month, observed, qty: 0 };
-  const cap = Math.floor(daily * (observed ? 3 : 2));
+  // A deep, sustained book can absorb a larger lot. Rare items retain
+  // their own tighter upper limit regardless of reported turnover.
+  const deep = !rare && daily >= 12 && month >= 360;
+  const cap = Math.floor(daily * (deep ? (observed ? 5 : 4) : observed ? 3 : 2));
   return { daily, month, observed, qty: rare ? Math.min(observed ? 4 : 2, Math.max(1, cap)) : Math.max(1, cap) };
 }

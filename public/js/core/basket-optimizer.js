@@ -336,7 +336,8 @@ function allocateEntrySubset(subset, cap, opts, maxQty, totalQtyLimit = Infinity
       const share = cost(i, next) / cap;
       const shareLimit = Math.max(1 / subset.length, 0.25) + 0.12;
       if (subset.length > 1 && counts[i] && share > shareLimit) continue;
-      const score = c.m.leg1ProfitPct - share * 90 - (next / Math.max(1, limits[i])) * 12;
+      const concentrationCost = isRareTradeItem(c.item) ? 90 : 55;
+      const score = c.m.leg1ProfitPct - share * concentrationCost - (next / Math.max(1, limits[i])) * 12;
       if (score > bestScore) {
         best = i;
         bestScore = score;
@@ -490,7 +491,8 @@ function allocateSteamAcrossSubset(subset, steamWalletUsd, opts, capitalUsd, all
         capitalUsd >= DIVERSIFIED_BUDGET_USD || isRareTradeItem(c.item)
           ? getSaleCapacity(c.item, opts.marketplace, 2).qty
           : Math.max(8, Math.floor(c.vel.estWeeklyCap * 1.15)),
-        capitalUsd >= 1500 ? 50 : 35
+        capitalUsd >= DIVERSIFIED_BUDGET_USD && getSaleCapacity(c.item, opts.marketplace, 2).daily >= 12 ? 100
+          : capitalUsd >= DIVERSIFIED_BUDGET_USD ? 50 : 35
       )
     )
   );
@@ -667,7 +669,8 @@ function evaluateFullBasket(leg1Lines, leg2Alloc, capitalUsd, opts, k1Requested,
   const complexityCost = (leg1Lines.length - 1) * 0.9 + (leg2Lines.length - 1) * 0.75;
   const clickPen = totalQ2 > 16 ? (totalQ2 - 16) * 0.06 : 0;
 
-  const cashOnlyRoiPct = (idleCashUsd + totalCashReturnUsd - totalSlipUsd - capitalUsd) / capitalUsd * 100;
+  const cashOnlyProfitUsd = Math.round((idleCashUsd + totalCashReturnUsd - totalSlipUsd - capitalUsd) * 100) / 100;
+  const cashOnlyRoiPct = cashOnlyProfitUsd / capitalUsd * 100;
   const walletPenalty = capitalUsd >= DIVERSIFIED_BUDGET_USD
     ? Math.max(0, slippageAdjRoiPct - cashOnlyRoiPct) : 0;
   const basketScore =
@@ -708,6 +711,7 @@ function evaluateFullBasket(leg1Lines, leg2Alloc, capitalUsd, opts, k1Requested,
     netRoiPct: Math.round(netRoiPct * 100) / 100,
     totalSlippagePct,
     slippageAdjProfitUsd,
+    cashOnlyProfitUsd,
     slippageAdjRoiPct: Math.round(slippageAdjRoiPct * 100) / 100,
     instantFloorProfitUsd,
     stressProfitUsd,
@@ -724,7 +728,15 @@ function evaluateFullBasket(leg1Lines, leg2Alloc, capitalUsd, opts, k1Requested,
   };
 }
 
-function solveLeg2ForCount(l2Cands, leg1Lines, capitalUsd, k2, opts, k1Req, k2Req) {
+// Dollar profit leads the shortlist. The remaining Steam balance is
+// discounted in the ranking because it still needs another cash exit.
+function compareProfitPlans(a, b) {
+  const profitA = a.slippageAdjProfitUsd - a.leftoverSteamUsd * 0.15;
+  const profitB = b.slippageAdjProfitUsd - b.leftoverSteamUsd * 0.15;
+  return profitB - profitA || b.cashOnlyProfitUsd - a.cashOnlyProfitUsd || b.basketScore - a.basketScore;
+}
+
+function solveLeg2ForCount(l2Cands, leg1Lines, capitalUsd, k2, opts, k1Req, k2Req, profitSearch = false) {
   const totalNetSteamUsd = leg1Lines.reduce((a, l) => a + l.netSteamUsd, 0);
   const leg1Names = new Set(leg1Lines.map((l) => l.item.n));
   const eligible = l2Cands.filter((c) => !leg1Names.has(c.item.n) && c.m.steamUsd <= totalNetSteamUsd);
@@ -737,7 +749,7 @@ function solveLeg2ForCount(l2Cands, leg1Lines, capitalUsd, k2, opts, k1Req, k2Re
     if (!alloc) return;
     const plan = evaluateFullBasket(leg1Lines, alloc, capitalUsd, opts, k1Req, k2Req);
     if (plan.slippageAdjProfitUsd <= 0) return;
-    if (!bestPlan || plan.basketScore > bestPlan.basketScore) {
+    if (!bestPlan || (profitSearch ? compareProfitPlans(plan, bestPlan) < 0 : plan.basketScore > bestPlan.basketScore)) {
       bestPlan = plan;
     }
   };
@@ -786,6 +798,64 @@ function solveLeg2ForCount(l2Cands, leg1Lines, capitalUsd, k2, opts, k1Req, k2Re
  * @param {Object} filters - Advisor filters + { buyCount: 0|1|2|3, sellCount: 0|1|2|3|4 } (0 = Agent Auto)
  */
 export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters = {}) {
+  const cap = Math.max(10, Number(capitalUsd) || 200);
+  const profitSearch = cap >= DIVERSIFIED_BUDGET_USD;
+  const full = searchBasketAtBudget(items, opts, cap, filters, profitSearch);
+  if (!profitSearch || filters.requiredLeg1Name) return full;
+
+  // Compare executable allocations at smaller budgets on the same quotes.
+  // Recompute metrics on the full balance so the unused cash is preserved.
+  const budgets = new Set([1000, 2000, Math.round(cap * 0.45), Math.round(cap * 0.7)]);
+  const automatic = !filters.buyCount && !filters.sellCount;
+  const partialFilters = automatic ? filters : { ...filters, requireMulti: true };
+  let best = full;
+  const compete = (plan, rationale) => {
+    if (!best || compareProfitPlans(plan, best.plan) < 0) {
+      best = { plan, rationale, vsSingle: null, baseline11: null, agentBetterAlt: null };
+    }
+  };
+  const evaluate = (plan, extra = null) => evaluateFullBasket(
+    extra ? [...plan.leg1Lines, ...extra.leg1Lines] : plan.leg1Lines,
+    { lines: extra ? [...plan.leg2Lines, ...extra.leg2Lines] : plan.leg2Lines },
+    cap, opts, plan.k1Requested, plan.k2Requested
+  );
+
+  // Separate order books preserve each route's quantity and liquidity limits.
+  const extend = (core, spendingLimit) => {
+    const openBuys = MAX_ENTRY_PRODUCTS - core.k1;
+    const openExits = MAX_EXIT_PRODUCTS - core.k2;
+    const committed = core.leg1Lines.reduce((sum, line) => sum + line.spentUsd + line.slippageUsd, 0);
+    const available = spendingLimit - committed;
+    if (openBuys <= 0 || openExits <= 0 || available < 250) return;
+    const occupied = new Set([...core.leg1Lines, ...core.leg2Lines].map(({ item }) => item.n));
+    const complement = searchBasketAtBudget(items.filter(({ n }) => !occupied.has(n)), opts,
+      Math.min(available, 2000), { ...filters, buyCount: Math.min(2, openBuys), sellCount: Math.min(3, openExits) }, true)?.plan;
+    if (complement && core.totalQ1 + complement.totalQ1 <= (filters.totalBuyQtyLimit || Infinity)) {
+      compete(evaluate(core, complement), bi(
+        'Two profitable allocations with separate order books share the budget.',
+        'İki kârlı rota, aynı ürünlere yüklenmeden bütçeyi paylaşıyor.'
+      ));
+    }
+  };
+
+  for (const budget of budgets) {
+    if (budget >= cap) continue;
+    for (const profitMode of budget === 1000 ? [false, true] : [true]) {
+      const result = automatic && budget === 2000
+        ? optimizeMultiItemBasket(items, opts, budget, partialFilters)
+        : searchBasketAtBudget(items, opts, budget, partialFilters, profitMode);
+      if (!result?.plan) continue;
+      compete(evaluate(result.plan), bi(
+        'A smaller allocation ranked higher. The rest stays in cash.',
+        'Daha kârlı bulunan dağılım bütçenin bir kısmını kullanıyor. Kalan tutar nakitte.'
+      ));
+    }
+  }
+  if (automatic && best?.plan) extend(best.plan, cap);
+  return best;
+}
+
+function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
   const cap = Math.max(10, Number(capitalUsd) || 200);
   const tier = getCapitalTierInfo(cap);
   const isCSFloat = opts.marketplace !== 'YOUPIN';
@@ -936,11 +1006,11 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
   );
   const diversified = cap >= DIVERSIFIED_BUDGET_USD;
   const k1List = buyCountReq > 0 ? [buyCountReq]
-    : diversified ? [3, 4, 5] : cap < 120 ? (strictCounts ? [1, 2] : [1]) : cap < 350 ? [1, 2] : [1, 2, 3];
+    : diversified ? [1, 2, 3, 4, 5] : cap < 120 ? (strictCounts ? [1, 2] : [1]) : cap < 350 ? [1, 2] : [1, 2, 3];
   const k2List = sellCountReq > 0 ? [sellCountReq]
-    : diversified ? [3, 4, 5, 6, 8, 10] : cap < 90 ? [1] : cap < 280 ? [1, 2] : [1, 2, 3, 4];
+    : diversified ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : cap < 90 ? [1] : cap < 280 ? [1, 2] : [1, 2, 3, 4];
   const l1ByK = Object.fromEntries([...new Set([1, 2, ...k1List])].map((count) => [
-    count, solveBuy(count, count >= 3 ? 2 : 3)
+    count, solveBuy(count, profitSearch && !requiredName ? 4 : count >= 3 ? 2 : 3)
   ]));
 
   // Always compute best 1->1 single-pair baseline across top Leg 1 candidates for honest side-by-side proof
@@ -959,8 +1029,8 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
       if (multiOnly && k1 === 1 && k2 === 1) continue;
       let bestForCell = null;
       for (const l1Lines of l1Options) {
-        const plan = solveLeg2ForCount(l2Cands, l1Lines, cap, k2, opts, buyCountReq, sellCountReq);
-        if (plan && (!bestForCell || plan.basketScore > bestForCell.basketScore)) {
+        const plan = solveLeg2ForCount(l2Cands, l1Lines, cap, k2, opts, buyCountReq, sellCountReq, profitSearch);
+        if (plan && (!bestForCell || (profitSearch ? compareProfitPlans(plan, bestForCell) < 0 : plan.basketScore > bestForCell.basketScore))) {
           bestForCell = plan;
         }
       }
@@ -974,7 +1044,7 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
   }
   if (requestedCandidates.length === 0) return null;
 
-  requestedCandidates.sort((a, b) => b.basketScore - a.basketScore);
+  requestedCandidates.sort(profitSearch ? compareProfitPlans : (a, b) => b.basketScore - a.basketScore);
   const selected = requestedCandidates[0];
 
   if (requiredName) return { plan: selected };
