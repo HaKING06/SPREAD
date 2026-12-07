@@ -667,9 +667,12 @@ function evaluateFullBasket(leg1Lines, leg2Alloc, capitalUsd, opts, k1Requested,
   const complexityCost = (leg1Lines.length - 1) * 0.9 + (leg2Lines.length - 1) * 0.75;
   const clickPen = totalQ2 > 16 ? (totalQ2 - 16) * 0.06 : 0;
 
+  const cashOnlyRoiPct = (idleCashUsd + totalCashReturnUsd - totalSlipUsd - capitalUsd) / capitalUsd * 100;
+  const walletPenalty = capitalUsd >= DIVERSIFIED_BUDGET_USD
+    ? Math.max(0, slippageAdjRoiPct - cashOnlyRoiPct) : 0;
   const basketScore =
     Math.round(
-      (blended14d * 1.55 + steamUsedPct * 0.06 + deployedCashPct * 0.04 + l2QualityBonus + riskBonus - complexityCost - clickPen) *
+      (blended14d * 1.55 + steamUsedPct * 0.06 + deployedCashPct * 0.04 + l2QualityBonus + riskBonus - complexityCost - clickPen - walletPenalty) *
       10
     ) / 10;
 
@@ -727,6 +730,7 @@ function solveLeg2ForCount(l2Cands, leg1Lines, capitalUsd, k2, opts, k1Req, k2Re
   const eligible = l2Cands.filter((c) => !leg1Names.has(c.item.n) && c.m.steamUsd <= totalNetSteamUsd);
   if (eligible.length < k2) return null;
 
+  const largeBudget = capitalUsd >= DIVERSIFIED_BUDGET_USD;
   let bestPlan = null;
   const trySubset = (subset) => {
     const alloc = allocateSteamAcrossSubset(subset, totalNetSteamUsd, opts, capitalUsd);
@@ -738,8 +742,13 @@ function solveLeg2ForCount(l2Cands, leg1Lines, capitalUsd, k2, opts, k1Req, k2Re
     }
   };
 
-  if (capitalUsd >= DIVERSIFIED_BUDGET_USD || k2 > 4) {
-    for (const subset of candidateSubsets(eligible.slice(0, 18), k2)) trySubset(subset);
+  if (largeBudget || k2 > 4) {
+    const best = eligible.slice(0, 22);
+    const affordable = [...eligible].sort((a, b) => a.m.steamUsd - b.m.steamUsd);
+    for (const subset of candidateSubsets(best, k2)) trySubset(subset);
+    const affordableCore = affordable.slice(0, 7);
+    const mixed = [...new Set([...affordableCore, ...best])];
+    for (const subset of candidateSubsets(mixed, k2)) trySubset(subset);
   } else if (k2 === 1) {
     for (const c of eligible.slice(0, 14)) trySubset([c]);
   } else if (k2 === 2) {
@@ -843,7 +852,7 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
     const bidAskOk = vel.bidAskPct === 0 || vel.bidAskPct >= (isCSFloat ? 85 : 88);
     const l2TierOk = minSpeed === 'MODERATE' ? allowedTiers.has(vel.tier) : vel.tier === 'A' || vel.tier === 'B';
     const l2NoKnife = !vel.isKnifeOrGlove || (cap >= 1500 && vel.sold7d >= 8 && qty >= 60);
-    const l2MinPrice = Math.max(tier.minL2Price * 0.7, cap / (cap >= DIVERSIFIED_BUDGET_USD ? 100 : 60), 4);
+    const l2MinPrice = Math.max(tier.minL2Price * 0.7, cap / (cap >= DIVERSIFIED_BUDGET_USD ? 160 : 60), 4);
     const maxL2Loss = cap >= 1500 || minSpeed === 'MODERATE' ? 21 : 15.5;
     const l2NotAnom = m.leg2LossPct >= 3.0 || (vel.tier === 'A' && vel.mktVol >= 150 && m.leg2LossPct >= 0.5);
 
@@ -914,7 +923,10 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
         * (1 - candidate.m.leg2LossPct / 100)
     })).sort((a, b) => b.score - a.score).slice(0, 12).map(({ candidate }) => candidate)
     : [];
-  const l2Cands = Array.from(new Map([...rankedExitCapacity.slice(0, 8), ...l2ByScore.slice(0, 10), ...rankedExitCapacity, ...l2ByScore, ...l2LowClick]
+  const affordableExits = cap >= DIVERSIFIED_BUDGET_USD
+    ? [...leg2Pool].sort((a, b) => a.m.steamUsd - b.m.steamUsd).slice(0, 12)
+    : [];
+  const l2Cands = Array.from(new Map([...rankedExitCapacity.slice(0, 8), ...l2ByScore.slice(0, 10), ...rankedExitCapacity, ...l2ByScore, ...l2LowClick, ...affordableExits]
     .map((candidate) => [candidate.item.n, candidate])).values());
 
   // Solve TOP-3 Leg 1 baskets for k1 = 1, 2, 3 (eliminates single-pick blind spots!)

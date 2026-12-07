@@ -1517,8 +1517,8 @@ export function initCalculatorView(app) {
             'div',
             { className: 'txt-muted', style: { fontSize: '12.5px' } },
             trNow
-              ? 'Bu bütçe ve hız filtreleriyle çoklu sepet oluşturulamadı. Daha yüksek bütçe veya daha esnek hız seçin.'
-              : 'Could not build a multi-item basket under current budget/speed filters. Try increasing budget or relaxing Sell Speed.'
+              ? 'Bu adet ve likidite koşullarına uyan sepet bulunamadı. Çıkış sayısını Oto seçerek diğer seçenekleri gör.'
+              : 'No basket meets these counts and liquidity filters. Set the exit count to Auto to see other options.'
           )
         );
       } else {
@@ -1616,6 +1616,11 @@ export function initCalculatorView(app) {
           renderVerifyQuotes([...pl.leg1Lines, ...pl.leg2Lines].map(({ item }) => item))
         ));
         basketHost.appendChild(renderMonteCarloStrip(basketMc, money, trNow));
+        if (pl.steamUsedPct < 70) {
+          basketHost.appendChild(el('div', { className: 'strategy-caution' }, trNow
+            ? `Çıkış sepeti Steam bakiyesinin %${pl.steamUsedPct.toFixed(0)} kadarını kullanıyor. ${money(pl.leftoverSteamUsd)} Steam'de kalıyor.`
+            : `The exit basket uses ${pl.steamUsedPct.toFixed(0)}% of the Steam wallet. ${money(pl.leftoverSteamUsd)} remains on Steam.`));
+        }
         if (pl.stressProfitUsd < 0) {
           basketHost.appendChild(el('div', { className: 'strategy-caution' }, trNow
             ? `Bu sepet, fiyat stresi senaryosunda ${money(Math.abs(pl.stressProfitUsd))} zarar gösteriyor.`
