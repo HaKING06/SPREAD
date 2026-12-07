@@ -10,7 +10,7 @@ export const BRAND = {
   supportEmail: 'spread@haking.tr',
   buyMeACoffeeUrl: 'https://buymeacoffee.com/haking',
   steamTradeDonateUrl: 'https://steamcommunity.com/tradeoffer/new/?partner=1800489426&token=jIoKxNd7',
-  version: '12.0.1'
+  version: '12.1.0'
 };
 
 export const ROUTES = {
@@ -144,8 +144,8 @@ export const DEFAULT_SETTINGS = {
   capitalUsd: 200,
   compoundMode: 'REALISTIC',    // 'REALISTIC' | 'PROPORTIONAL'
   splitMode: false,             // V6 Multi-Item Split / Basket Mode toggle
-  splitBuyCount: 0,             // 0 = Auto (Agent), 1 | 2 | 3
-  splitSellCount: 0,            // 0 = Auto (Agent), 1 | 2 | 3 | 4
+  splitBuyCount: 0,             // 0 = Auto (Agent), 1–5
+  splitSellCount: 0,            // 0 = Auto (Agent), 1–10
   activeBasket: null,           // V6.1 Full Multi-Item Basket loaded on Trade Desk ({ leg1: [...], leg2: [...] })
   leg1: {
     name: 'Revolution Case',

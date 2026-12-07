@@ -1,3 +1,4 @@
+import { MAX_ENTRY_PRODUCTS, MAX_EXIT_PRODUCTS } from '../core/sale-capacity.js';
 /**
  * SPREAD (spread.haking.tr) — Local Vault Persistence, JSON Backup/Restore & CSV Export
  *
@@ -38,7 +39,7 @@ function safeWriteJson(key, value) {
 function validateBasketArray(arr, isLeg1) {
   if (!Array.isArray(arr) || arr.length === 0) return [];
   const out = [];
-  for (const row of arr.slice(0, 8)) {
+  for (const row of arr.slice(0, MAX_EXIT_PRODUCTS)) {
     if (!row || typeof row !== 'object') continue;
     const name = cleanText(row.name || '', 120);
     if (!name) continue;
@@ -55,7 +56,7 @@ function validateBasketArray(arr, isLeg1) {
 function validateCycleBasketItems(arr) {
   if (!Array.isArray(arr) || arr.length === 0) return null;
   const out = [];
-  for (const row of arr.slice(0, 8)) {
+  for (const row of arr.slice(0, MAX_EXIT_PRODUCTS)) {
     if (!row || typeof row !== 'object') continue;
     const name = cleanText(row.name || '', 120);
     if (!name) continue;
@@ -100,8 +101,8 @@ export function validateSettings(raw) {
     capitalUsd: clampNumber(s.capitalUsd, 1, 1000000, DEFAULT_SETTINGS.capitalUsd),
     compoundMode,
     splitMode: Boolean(s.splitMode),
-    splitBuyCount: Math.floor(clampNumber(s.splitBuyCount, 0, 3, 0)),
-    splitSellCount: Math.floor(clampNumber(s.splitSellCount, 0, 4, 0)),
+    splitBuyCount: Math.floor(clampNumber(s.splitBuyCount, 0, MAX_ENTRY_PRODUCTS, 0)),
+    splitSellCount: Math.floor(clampNumber(s.splitSellCount, 0, MAX_EXIT_PRODUCTS, 0)),
     activeBasket,
     leg1: {
       name: cleanText(s.leg1?.name || DEFAULT_SETTINGS.leg1.name, 120),

@@ -1,3 +1,4 @@
+import { MAX_ENTRY_PRODUCTS, MAX_EXIT_PRODUCTS } from './core/sale-capacity.js';
 /**
  * SPREAD (spread.haking.tr) — Main Application Orchestrator
  * Includes Clean History API Routing (/ , /tarayici, /takip, /akademi) & Shareable Deep-Links.
@@ -147,6 +148,10 @@ class SpreadApp {
       const key = legNum === 1 ? 'leg1' : 'leg2';
       const arr = s.activeBasket[key];
       const existing = arr.find((x) => x.name.toLowerCase() === item.n.toLowerCase());
+      if (!existing && arr.length >= (legNum === 1 ? MAX_ENTRY_PRODUCTS : MAX_EXIT_PRODUCTS)) {
+        this.toast(isTr() ? 'Sepette bu adımın ürün sınırına ulaşıldı.' : 'This basket leg has reached its product limit.', 'warn');
+        return;
+      }
       if (existing) {
         existing.qty += 1;
       } else {

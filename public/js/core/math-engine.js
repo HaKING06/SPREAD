@@ -1,3 +1,4 @@
+import { DIVERSIFIED_BUDGET_USD, getSaleCapacity, isRareTradeItem } from './sale-capacity.js';
 import { evaluateExecutionStress, hasCurrentSteamAsk } from './execution-stress.js';
 /**
  * SPREAD (spread.haking.tr) — Quantitative CS2 Arbitrage, Sales Velocity & Confidence Engine
@@ -529,10 +530,15 @@ export function evaluateItemMetrics(item, opts) {
   const tradeAge = Date.now() - Number(lastTrade?.t) * 1000;
   const hasExactRecentSteamSale = item.stHistoryScope === 'exact-usd'
     && tradeAge >= 0 && tradeAge <= 7 * 86400000 && lastTrade?.p > 0;
-  const saleBaseline = hasExactRecentSteamSale ? Math.min(stReal || stLast || lastTrade.p, lastTrade.p) : stReal;
+  const saleBaseline = hasExactRecentSteamSale
+    ? Math.min(stReal || stLast || lastTrade.p, lastTrade.p, Number(item.stMedian30) || Number(item.stAvg30) || Infinity)
+    : stReal;
+  const historyReference = Math.min(steam7 || Infinity, steam30 || Infinity);
+  const unsupportedJump = Number.isFinite(historyReference) && steamRaw > historyReference * 1.12;
+  const fallbackSaleUsd = unsupportedJump ? Math.min(steamUsd, historyReference) : steamUsd;
   const steamSellUsd = saleBaseline > 0 && hasRealSteamSales
-    ? Math.min(saleBaseline, currentAsk || Infinity, conservativeSteamPrice ? steamUsd || Infinity : Infinity)
-    : steamUsd;
+    ? Math.min(saleBaseline, currentAsk || Infinity, conservativeSteamPrice ? fallbackSaleUsd || Infinity : Infinity)
+    : fallbackSaleUsd;
   const askOverSalePct = hasRealSteamSales && steamAskUsd > saleBaseline
     ? Math.round((steamAskUsd / saleBaseline - 1) * 1000) / 10
     : 0;
@@ -1255,6 +1261,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
   const rawEvaluatedPairs = [];
 
   for (const l1 of l1Candidates) {
+    const entryCapacity = getSaleCapacity(l1.item, opts.marketplace, 1);
     for (const l2 of l2Candidates) {
       if (l1.item.n === l2.item.n) continue;
 
@@ -1281,6 +1288,9 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
         style === 'LOW_QTY' ? Math.max(15, effectiveMaxQ1 * 2) : cap >= 1500 ? 60 : 38
       );
       if (c1.q2 > maxRealisticQ2) continue;
+      if ((cap >= DIVERSIFIED_BUDGET_USD || isRareTradeItem(l1.item)) && c1.q1 > entryCapacity.qty) continue;
+      if ((cap >= DIVERSIFIED_BUDGET_USD || isRareTradeItem(l2.item))
+        && c1.q2 > getSaleCapacity(l2.item, opts.marketplace, 2).qty) continue;
 
       const slip1Pct = estimateAcquisitionSlippagePct(c1.q1, l1.qty);
 

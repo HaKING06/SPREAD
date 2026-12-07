@@ -44,10 +44,23 @@ export function extractSteamPriceHistory(html, exactName, nowSec = Math.floor(Da
   }, { qty: 0, value: 0 }));
 
   const [daily, weekly, monthly] = windows;
+  const monthSales = sales.filter(({ t }) => t >= nowSec - 30 * DAY);
+  const dayVolumes = new Map();
+  for (const { t, q } of monthSales) {
+    const day = Math.floor((nowSec - t) / DAY);
+    dayVolumes.set(day, (dayVolumes.get(day) || 0) + q);
+  }
+  const peakDay30 = Math.max(0, ...dayVolumes.values());
+  const byPrice = monthSales.sort((a, b) => a.p - b.p);
+  let seenUnits = 0;
+  const median30 = byPrice.find(({ q }) => (seenUnits += q) >= monthly.qty / 2)?.p || 0;
+
   return {
     sold24h: daily.qty,
     sold7d: weekly.qty,
     sold30d: monthly.qty,
+    peakDay30,
+    median30Usd: round2(median30),
     lastSaleUsd: round2(last.p),
     lastSaleAgeH: Math.round((nowSec - last.t) / 3600),
     avg7Usd: weekly.qty ? round2(weekly.value / weekly.qty) : 0,

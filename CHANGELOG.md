@@ -1,5 +1,11 @@
 # Changelog
 
+## 12.1.0 - 2026-12-07
+
+- Support five entry products and ten exit products in the Agent, desk, share links and Tracker.
+- Size large baskets and rare items using 30-day and recent turnover without treating a one-day surge as recurring demand.
+- Rebalance desk quantities across the selected products and leave excess capital idle when capacity is limited.
+
 ## 12.0.1 - 2026-12-03
 
 - Match Steam history to the exact USD item and wear instead of reading adjacent series.

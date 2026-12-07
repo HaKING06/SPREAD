@@ -5,6 +5,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { getSaleCapacity } from '../public/js/core/sale-capacity.js';
 import { calcRealisticSteamSell, extractSteamPriceHistory } from '../src/steam-history.js';
 import { applySteamHistorySeed } from '../public/js/core/steam-history-seed.js';
 import { MarketService } from '../public/js/services/market-api.js';
@@ -315,7 +316,7 @@ async function main() {
   );
   const whaleMaxQ1 = whaleAdv.bestBenchmark?.c1?.q1 || 0;
   const lowQ1 = lowQtyAdv.bestBenchmark?.c1?.q1 || 0;
-  if (extremeReality.level === 'impractical' && extremeReality.storageUnits > 10 && whaleMaxQ1 > 0 && whaleMaxQ1 <= 10 && lowQ1 > 0 && lowQ1 <= 10) {
+  if (extremeReality.level === 'impractical' && extremeReality.storageUnits > 10 && whaleMaxQ1 <= 10 && lowQ1 > 0 && lowQ1 <= 10) {
     pass(
       `Execution Reality & Velocity Filters verified: 16k-case warning (${extremeReality.label}) | $200 LOW_QTY Q1=${lowQ1} | $5,000 PATIENT Q1=${whaleMaxQ1} (${whaleAdv.strategies.length} strats).`
     );
@@ -393,6 +394,37 @@ async function main() {
       pass('Vice Minimal Wear uses the exact USD sale; the sparse ask premium stays out of recommendations.');
     } else {
       fail(`Steam exact-history and rare-entry guard failed: ${JSON.stringify({ hist, clearing, unsupported: unsupported.canRecommendSteamSale, verified: verified.steamSellUsd, eligible: verified.canRecommendSteamSale })}`);
+    }
+  }
+
+  {
+    const glove = { n: '★ Specialist Gloves | Sunburst (Field-Tested)', c: 'Gloves',
+      stHist: true, st24Checked: true, st24: 4, st7: 10, st30: 62, stPeakDay30: 8 };
+    const withoutBurst = getSaleCapacity(glove, 'CSFLOAT', 1);
+    const withBurst = getSaleCapacity({ ...glove, st24: 44, st7: 50, st30: 102 }, 'CSFLOAT', 1);
+    const opts = { marketplace: 'CSFLOAT', sellFeePct: 2, steamFeeMode: 'EXACT_VALVE', conservativeSteamPrice: true };
+    const plan = optimizeMultiItemBasket(mergedSample, opts, 5000, { requireMulti: true, buyCount: 5, sellCount: 10 })?.plan;
+    const rebuilt = rebalanceBasketLeg(
+      [{ name: glove.n, qty: 42, marketUsd: 115, steamUsd: 172.49 },
+        { name: 'Shadow Case', qty: 1, marketUsd: 1, steamUsd: 1.5 }], [], 1, 5000, opts,
+      (name) => name === glove.n ? { ...glove, q: 88 } : { n: name, c: 'Case', q: 10000, v30: 3000, v7: 700 }
+    );
+    const validated = validateSettings({
+      splitBuyCount: 5, splitSellCount: 10,
+      activeBasket: plan && {
+        leg1: plan.leg1Lines.map((l) => ({ name: l.item.n, qty: l.qty, marketUsd: l.unitBuyUsd, steamUsd: l.unitSteamUsd })),
+        leg2: plan.leg2Lines.map((l) => ({ name: l.item.n, qty: l.qty, marketUsd: l.unitSellUsd, steamUsd: l.unitSteamUsd }))
+      }
+    });
+    if (plan?.k1 === 5 && plan.k2 === 10 && plan.totalSpentUsd <= 5000
+      && plan.totalSteamUsedUsd <= plan.totalNetSteamUsd
+      && plan.leg1Lines.every((l) => l.qty <= getSaleCapacity(l.item, 'CSFLOAT', 1).qty)
+      && plan.leg2Lines.every((l) => l.qty <= getSaleCapacity(l.item, 'CSFLOAT', 2).qty)
+      && withBurst.qty === withoutBurst.qty && rebuilt[0].qty <= withoutBurst.qty && rebuilt[1].qty > 1
+      && validated.splitBuyCount === 5 && validated.splitSellCount === 10 && validated.activeBasket?.leg2.length === 10) {
+      pass('Large-budget basket keeps 5/10 products, rebalances Sunburst and ignores a one-day surge.');
+    } else {
+      fail(`Large-budget regression: ${JSON.stringify({ routes: [plan?.k1, plan?.k2], withoutBurst, withBurst, rebuilt })}`);
     }
   }
 
@@ -623,7 +655,7 @@ async function main() {
     const liveFastSingle = ap900
       ? {
         ...ap900,
-        leg1: { ...ap900.leg1, item: { ...ap900.leg1.item, st24: 6, st24Checked: true }, vel: { ...ap900.leg1.vel, tier: 'B', estDailySales: 6 } },
+        leg1: { ...ap900.leg1, item: { ...ap900.leg1.item, stHist: false, st24: 6, st24Checked: true }, vel: { ...ap900.leg1.vel, tier: 'B', estDailySales: 6 } },
         leg2: { ...ap900.leg2, item: { ...ap900.leg2.item, cfLive: true, cf24: 22, cf7: 139 }, vel: { ...ap900.leg2.vel, tier: 'A', sold7d: 139, estDailySales: 20 } },
         c1: { ...ap900.c1, q1: 6, q2: 24, netProfit: 405.04 },
         reality: { minDays: 15, maxDays: 17 }

@@ -1,3 +1,4 @@
+import { MAX_EXIT_PRODUCTS } from './sale-capacity.js';
 /**
  * SPREAD (spread.haking.tr) — Clean URL History Router & Shareable Deep-Link Engine
  */
@@ -39,9 +40,9 @@ export function syncUrlForTab(tabName, replace = false) {
 
 function encodeBasketLines(lines, isLeg1) {
   return lines
-    .slice(0, 6)
+    .slice(0, MAX_EXIT_PRODUCTS)
     .map((l) => {
-      const safeName = String(l.name || '').replace(/[~|]/g, ' ').trim();
+      const safeName = encodeURIComponent(String(l.name || '').trim()).replace(/~/g, '%7E');
       const q = Math.max(0, Math.floor(Number(l.qty) || 0));
       const p1 = Math.round((isLeg1 ? l.marketUsd : l.steamUsd) * 100) / 100;
       const p2 = Math.round((isLeg1 ? l.steamUsd : l.marketUsd) * 100) / 100;
@@ -53,10 +54,12 @@ function encodeBasketLines(lines, isLeg1) {
 function decodeBasketLines(raw, isLeg1) {
   if (!raw || typeof raw !== 'string') return [];
   const out = [];
-  for (const seg of raw.split('|').slice(0, 6)) {
+  for (const seg of raw.split('|').slice(0, MAX_EXIT_PRODUCTS)) {
     const parts = seg.split('~');
     if (parts.length !== 4) continue;
-    const name = cleanText(parts[0], 120);
+    let decoded = parts[0];
+    try { decoded = decodeURIComponent(decoded); } catch { /* Legacy raw name. */ }
+    const name = cleanText(decoded, 120);
     const qty = Math.floor(clampNumber(parts[1], 0, 10000, 1));
     const p1 = clampNumber(parts[2], 0.01, 100000, 0);
     const p2 = clampNumber(parts[3], 0.01, 100000, 0);

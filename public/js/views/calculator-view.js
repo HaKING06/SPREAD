@@ -1450,6 +1450,11 @@ export function initCalculatorView(app) {
               ? `${money(line.spentUsd)} → ${money(line.netSteamUsd)} (${fmtPct(line.m.leg1ProfitPct, true)})`
               : `${money(line.steamCostUsd)} → ${money(line.cashReturnUsd)} (${fmtPct(line.m.leg2LossPct, false)} ${t('leg.lossWord').toLowerCase()})`
           ),
+          line.saleCapacity?.month > 0
+            ? el('div', { className: 'basket-line-sub num' }, trNow
+              ? `30g ${line.saleCapacity.observed ? 'satış' : 'piyasa tahmini'}: ${line.saleCapacity.month}`
+              : `30d ${line.saleCapacity.observed ? 'sales' : 'market estimate'}: ${line.saleCapacity.month}`)
+            : null,
           isLeg1 && it.stHistoryScope === 'exact-usd' && it.stLast > 0
             ? el('div', { className: 'basket-line-sub num' }, trNow
               ? `Son Steam satışı ${money(it.stLast)} · 7g ${it.st7} satış`
@@ -1611,6 +1616,11 @@ export function initCalculatorView(app) {
           renderVerifyQuotes([...pl.leg1Lines, ...pl.leg2Lines].map(({ item }) => item))
         ));
         basketHost.appendChild(renderMonteCarloStrip(basketMc, money, trNow));
+        if (pl.stressProfitUsd < 0) {
+          basketHost.appendChild(el('div', { className: 'strategy-caution' }, trNow
+            ? `Bu sepet, fiyat stresi senaryosunda ${money(Math.abs(pl.stressProfitUsd))} zarar gösteriyor.`
+            : `This basket shows a ${money(Math.abs(pl.stressProfitUsd))} loss under price stress.`));
+        }
 
         // V9 Head-to-Head Single vs Basket Verdict inside Basket Mode (e.g. "Close Basket Mode -> +$58 more profit!")
         if (modeVerdict.basketBanner) {
@@ -1749,7 +1759,16 @@ export function initCalculatorView(app) {
     // SPREAD AGENT V9 Visual Blueprint Card (Single Pair Mode — Full Skin Visuals + Mode Arbitrator!)
     if (agentHost) {
       clearNode(agentHost);
-      if (!brief || !ap || splitActive) {
+      if (!splitActive && !ap && pl) {
+        agentHost.classList.remove('hidden');
+        agentHost.appendChild(el('div', { className: 'mode-verdict-bar is-basket-win' },
+          el('div', { className: 'mode-verdict-title' }, trNow
+            ? 'Bu bütçe için satış kapasitesine uyan sepet var.'
+            : 'A basket fits the sale capacity for this budget.'),
+          el('button', { type: 'button', className: 'btn btn-sm btn-primary', onClick: () => switchSplitMode(true) },
+            trNow ? 'Sepet planını aç' : 'Open basket plan')
+        ));
+      } else if (!brief || !ap || splitActive) {
         agentHost.classList.add('hidden');
       } else {
         agentHost.classList.remove('hidden');
@@ -1811,7 +1830,7 @@ export function initCalculatorView(app) {
               el(
                 'div',
                 { className: 'agent-head' },
-                el('span', { className: 'agent-badge' }, el('span', { className: 'agent-pulse' }), 'SPREAD AGENT V11'),
+                el('span', { className: 'agent-badge' }, el('span', { className: 'agent-pulse' }), 'SPREAD AGENT'),
                 el('span', { className: 'pill pill-ice num' }, trNow ? 'Tekli: 1 Al → 1 Sat' : 'Single: 1 Buy → 1 Sell'),
                 el(
                   'span',

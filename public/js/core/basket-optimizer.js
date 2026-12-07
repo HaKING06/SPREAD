@@ -1,3 +1,4 @@
+import { DIVERSIFIED_BUDGET_USD, MAX_ENTRY_PRODUCTS, MAX_EXIT_PRODUCTS, getSaleCapacity, isRareTradeItem } from './sale-capacity.js';
 import { evaluateExecutionStress } from './execution-stress.js';
 /**
  * SPREAD (spread.haking.tr) — SPREAD Agent V6 Multi-Asset Portfolio & Basket Optimizer
@@ -128,11 +129,13 @@ export function computeSinglePairRisk(pair, capitalUsd) {
 
 function estimateLeg1FillDays(item, vel, qty) {
   if (qty <= 0) return 0;
-  const fill = Math.min(18, Math.max(0, Math.ceil(qty / Math.max(0.25, vel.estDailySales * 0.85)) - 1));
+  const capacity = getSaleCapacity(item, 'CSFLOAT', 1);
+  const pace = capacity.observed || isRareTradeItem(item) || qty >= 12 ? capacity.daily : vel.estDailySales;
+  const fill = Math.min(60, Math.max(0, Math.ceil(qty / Math.max(0.1, Math.min(vel.estDailySales, pace) * 0.85)) - 1));
   return Math.max(vel.extraSellDays, fill);
 }
 
-function estimateLeg2FillDays(item, vel, qty, useBuyOrder = false) {
+function estimateLeg2FillDays(item, vel, qty, useBuyOrder = false, marketplace = 'CSFLOAT') {
   if (useBuyOrder || qty <= 0) return 0;
   const queueEff =
     vel.turnover30Pct > 0 && vel.turnover30Pct < 15 && (Number(item?.q) || 0) >= 250
@@ -140,7 +143,9 @@ function estimateLeg2FillDays(item, vel, qty, useBuyOrder = false) {
       : vel.turnover30Pct > 0 && vel.turnover30Pct < 22 && (Number(item?.q) || 0) >= 250
         ? 0.78
         : 0.95;
-  const fill = Math.min(14, Math.max(0, Math.ceil(qty / Math.max(0.35, vel.estDailySales * queueEff)) - 1));
+  const capacity = getSaleCapacity(item, marketplace, 2);
+  const pace = capacity.observed || isRareTradeItem(item) || qty >= 12 ? capacity.daily : vel.estDailySales;
+  const fill = Math.min(60, Math.max(0, Math.ceil(qty / Math.max(0.1, Math.min(vel.estDailySales, pace) * queueEff)) - 1));
   return Math.max(vel.extraSellDays, fill);
 }
 
@@ -177,6 +182,7 @@ function buildLeg1Line(cand, qty, opts) {
     slippageUsd,
     fillDays,
     daysOfVol,
+    saleCapacity: getSaleCapacity(cand.item, opts.marketplace, 1),
     dailyPace: Math.round(dailyPace * 10) / 10,
     sigma7d
   };
@@ -193,7 +199,7 @@ function buildLeg2Line(cand, qty, opts) {
     : Number(cand.item.ypo) || 0;
   const instNetUnit = calcNetSellUsd(instSell, opts.sellFeePct, opts.withdrawFeePct);
   const instantCashUsd = qty * instNetUnit;
-  const fillDays = estimateLeg2FillDays(cand.item, cand.vel, qty, opts.useBuyOrderForLeg2);
+  const fillDays = estimateLeg2FillDays(cand.item, cand.vel, qty, opts.useBuyOrderForLeg2, opts.marketplace);
   const sigma7d = computeItemVolatility7d(cand.item, cand.m);
   const dailyPace =
     isCSFloat && cand.item?.cfLive
@@ -217,6 +223,7 @@ function buildLeg2Line(cand, qty, opts) {
     slippageUsd,
     fillDays,
     daysOfVol,
+    saleCapacity: getSaleCapacity(cand.item, opts.marketplace, 2),
     dailyPace: Math.round(dailyPace * 10) / 10,
     sigma7d
   };
@@ -267,18 +274,85 @@ function scoreLeg1Basket(lines, cap) {
   return timeAdj * 1.45 + deployBonus + buffBonusSum - steamZeroPenSum - sigma1 * 0.45 - Math.max(0, maxFill - 3) * 1.1;
 }
 
-function maxSafeQtyL1(cand, cap, effectiveMaxQ1, isCSFloat) {
-  const byBudget = Math.floor(cap / Math.max(0.01, cand.m.effBuy));
+function maxSafeQtyL1(cand, cap, effectiveMaxQ1, isCSFloat, portfolioCap = cap) {
+  if (!(cand.m.effBuy > 0)) return 0;
+  const byBudget = Math.floor(cap / cand.m.effBuy);
   const byBook = isCSFloat ? Math.max(6, Math.floor(cand.qty * 0.48)) : effectiveMaxQ1;
-  const byVel = Math.max(8, Math.floor(cand.vel.estWeeklyCap * 1.15));
+  const capacity = getSaleCapacity(cand.item, isCSFloat ? 'CSFLOAT' : 'YOUPIN', 1);
+  const byVel = portfolioCap >= DIVERSIFIED_BUDGET_USD || isRareTradeItem(cand.item)
+    ? capacity.qty : Math.max(8, Math.floor(cand.vel.estWeeklyCap * 1.15));
   let qty = Math.max(0, Math.min(byBudget, byBook, byVel, effectiveMaxQ1));
   while (qty > 0 && qty * cand.m.effBuy * (1 + calcSlipPct(qty, cand.qty, 1.8) / 100) > cap) qty--;
   return qty;
 }
 
+function candidateSubsets(pool, count, requiredName = null) {
+  const required = requiredName ? pool.find(({ item }) => item.n === requiredName) : null;
+  const rest = pool.filter((candidate) => candidate !== required);
+  const slots = count - Number(Boolean(required));
+  const subsets = new Map();
+  const add = (rows) => {
+    if (rows.length !== slots) return;
+    const selected = required ? [required, ...rows] : rows;
+    const key = selected.map(({ item }) => item.n).sort().join('\n');
+    subsets.set(key, selected);
+  };
+  for (let start = 0; start <= Math.min(8, rest.length - slots); start++) add(rest.slice(start, start + slots));
+  const base = rest.slice(0, slots);
+  for (let slot = 0; slot < slots; slot++) {
+    for (const replacement of rest.slice(slots, slots + 3)) {
+      add(base.map((candidate, index) => index === slot ? replacement : candidate));
+    }
+  }
+  return subsets.values();
+}
+
+function allocateEntrySubset(subset, cap, opts, maxQty, totalQtyLimit = Infinity, allowPartial = false) {
+  const isCSFloat = opts.marketplace !== 'YOUPIN';
+  const counts = subset.map(() => 0);
+  const limits = subset.map((c) => maxSafeQtyL1(c, cap, maxQty, isCSFloat));
+  const cost = (index, qty) => {
+    const c = subset[index];
+    return qty * c.m.effBuy * (1 + calcSlipPct(qty, c.qty, 1.8) / 100);
+  };
+  let used = 0;
+  let total = 0;
+  for (let i = 0; i < subset.length; i++) {
+    if (limits[i] > 0 && total < totalQtyLimit && used + cost(i, 1) <= cap) {
+      counts[i] = 1;
+      used += cost(i, 1);
+      total++;
+    } else if (!allowPartial) return null;
+  }
+  while (total < totalQtyLimit) {
+    let best = -1;
+    let bestScore = -Infinity;
+    for (let i = 0; i < subset.length; i++) {
+      const c = subset[i];
+      const next = counts[i] + 1;
+      if (next > limits[i]) continue;
+      const delta = cost(i, next) - cost(i, counts[i]);
+      if (used + delta > cap) continue;
+      const share = cost(i, next) / cap;
+      const shareLimit = Math.max(1 / subset.length, 0.25) + 0.12;
+      if (subset.length > 1 && counts[i] && share > shareLimit) continue;
+      const score = c.m.leg1ProfitPct - share * 90 - (next / Math.max(1, limits[i])) * 12;
+      if (score > bestScore) {
+        best = i;
+        bestScore = score;
+      }
+    }
+    if (best < 0) break;
+    used += cost(best, counts[best] + 1) - cost(best, counts[best]);
+    counts[best]++;
+    total++;
+  }
+  return subset.map((cand, i) => ({ cand, qty: counts[i] }));
+}
+
 function solveLeg1TopForCount(cands, cap, k, opts, effectiveMaxQ1, topN = 3, requiredName = null, totalQtyLimit = Infinity) {
   const isCSFloat = opts.marketplace !== 'YOUPIN';
-  const top = cands.slice(0, 14);
+  const top = cands.slice(0, cap >= DIVERSIFIED_BUDGET_USD ? 24 : 14);
   if (top.length < k) return [];
 
   const bestByKey = new Map();
@@ -303,7 +377,12 @@ function solveLeg1TopForCount(cands, cap, k, opts, effectiveMaxQ1, topN = 3, req
     }
   };
 
-  if (k === 1) {
+  if (cap >= DIVERSIFIED_BUDGET_USD || k > 3) {
+    for (const subset of candidateSubsets(top, k, requiredName)) {
+      const allocation = allocateEntrySubset(subset, cap, opts, effectiveMaxQ1, totalQtyLimit);
+      if (allocation) tryLines(allocation);
+    }
+  } else if (k === 1) {
     for (const c of top) {
       const q = maxSafeQtyL1(c, cap, effectiveMaxQ1, isCSFloat);
       if (q > 0) tryLines([{ cand: c, qty: q }]);
@@ -369,7 +448,8 @@ function solveLeg1TopForCount(cands, cap, k, opts, effectiveMaxQ1, topN = 3, req
             }
             if (picks.length === 3) {
               for (const p of picks) {
-                const extraCap = maxSafeQtyL1(p.cand, rem, effectiveMaxQ1 - p.qty, isCSFloat);
+                const extraCap = Math.max(0, Math.min(maxSafeQtyL1(p.cand, rem, effectiveMaxQ1 - p.qty, isCSFloat),
+                  maxSafeQtyL1(p.cand, cap, effectiveMaxQ1, isCSFloat) - p.qty));
                 if (extraCap > 0) {
                   p.qty += extraCap;
                   rem -= extraCap * p.cand.m.effBuy;
@@ -397,17 +477,19 @@ function solveLeg1TopForCount(cands, cap, k, opts, effectiveMaxQ1, topN = 3, req
  *   - Parallel Queue Clearing Time (keeps max(fillDays) minimized across all books!)
  *   - Concentration Guard (avoids dumping 95% into 1 skin when splitting across 2-4 skins)
  */
-function allocateSteamAcrossSubset(subset, steamWalletUsd, opts, capitalUsd) {
+function allocateSteamAcrossSubset(subset, steamWalletUsd, opts, capitalUsd, allowPartial = false) {
   const k = subset.length;
   const isCSFloat = opts.marketplace !== 'YOUPIN';
   const qtys = new Array(k).fill(0);
   const maxQtys = subset.map((c) =>
     Math.max(
-      1,
+      0,
       Math.min(
         Math.floor(steamWalletUsd / Math.max(0.01, c.m.steamUsd)),
         isCSFloat && c.qty > 0 ? Math.max(6, Math.floor(c.qty * 0.55)) : 50,
-        Math.max(8, Math.floor(c.vel.estWeeklyCap * 1.15)),
+        capitalUsd >= DIVERSIFIED_BUDGET_USD || isRareTradeItem(c.item)
+          ? getSaleCapacity(c.item, opts.marketplace, 2).qty
+          : Math.max(8, Math.floor(c.vel.estWeeklyCap * 1.15)),
         capitalUsd >= 1500 ? 50 : 35
       )
     )
@@ -416,9 +498,12 @@ function allocateSteamAcrossSubset(subset, steamWalletUsd, opts, capitalUsd) {
   let rem = steamWalletUsd;
 
   // Step 1: Seed meaningful participation for every skin in the subset (prevents silly 1x 2% dust fillers!)
-  const minSharePerSkin = k === 1 ? 1.0 : k === 2 ? 0.24 : k === 3 ? 0.16 : 0.12;
+  const minSharePerSkin = k === 1 ? 1 : 0.48 / k;
   for (let i = 0; i < k; i++) {
-    if (rem + 0.001 < subset[i].m.steamUsd || maxQtys[i] < 1) return null;
+    if (rem + 1e-8 < subset[i].m.steamUsd || maxQtys[i] < 1) {
+      if (allowPartial) continue;
+      return null;
+    }
     qtys[i] = 1;
     rem -= subset[i].m.steamUsd;
   }
@@ -426,9 +511,9 @@ function allocateSteamAcrossSubset(subset, steamWalletUsd, opts, capitalUsd) {
     for (let i = 0; i < k; i++) {
       const c = subset[i];
       const targetMinUsd = steamWalletUsd * minSharePerSkin;
-      while (qtys[i] * c.m.steamUsd < targetMinUsd && qtys[i] < maxQtys[i] && c.m.steamUsd <= rem + 0.001) {
+      while (qtys[i] * c.m.steamUsd < targetMinUsd && qtys[i] < maxQtys[i] && c.m.steamUsd <= rem + 1e-8) {
         // Don't force-seed into a skin if doing so already creates >4d queue wait
-        const nextFill = estimateLeg2FillDays(c.item, c.vel, qtys[i] + 1, opts.useBuyOrderForLeg2);
+        const nextFill = estimateLeg2FillDays(c.item, c.vel, qtys[i] + 1, opts.useBuyOrderForLeg2, opts.marketplace);
         if (nextFill > 4 && qtys[i] >= 2) break;
         qtys[i] += 1;
         rem -= c.m.steamUsd;
@@ -442,15 +527,18 @@ function allocateSteamAcrossSubset(subset, steamWalletUsd, opts, capitalUsd) {
     const instNet = calcNetSellUsd(instSell, opts.sellFeePct, opts.withdrawFeePct);
     return c.m.steamUsd > 0 ? instNet / c.m.steamUsd : 0;
   });
-  const maxShareSoft = k === 1 ? 1.0 : k === 2 ? 0.64 : k === 3 ? 0.48 : 0.38;
+  const strictShares = capitalUsd >= DIVERSIFIED_BUDGET_USD || k > 4;
+  const maxShareSoft = k === 1 ? 1
+    : strictShares ? Math.max(0.2, 1 / k + 0.14) : [0, 1, 0.64, 0.48, 0.38][k];
 
   // Step 2: Marginal-utility unit-by-unit allocator (Almgren-Chriss + Parallel Queue Balancer)
   let guard = 0;
-  while (guard < 160) {
+  const allocationLimit = maxQtys.reduce((sum, qty) => sum + qty, 0);
+  while (guard < allocationLimit) {
     guard += 1;
     let curMaxFill = 0;
     for (let i = 0; i < k; i++) {
-      const fd = estimateLeg2FillDays(subset[i].item, subset[i].vel, qtys[i], opts.useBuyOrderForLeg2);
+      const fd = estimateLeg2FillDays(subset[i].item, subset[i].vel, qtys[i], opts.useBuyOrderForLeg2, opts.marketplace);
       if (fd > curMaxFill) curMaxFill = fd;
     }
 
@@ -460,7 +548,7 @@ function allocateSteamAcrossSubset(subset, steamWalletUsd, opts, capitalUsd) {
     for (let i = 0; i < k; i++) {
       const c = subset[i];
       if (qtys[i] >= maxQtys[i]) continue;
-      if (c.m.steamUsd > rem + 0.001) continue;
+      if (c.m.steamUsd > rem + 1e-8) continue;
 
       const nextQ = qtys[i] + 1;
       const curSlip = opts.useBuyOrderForLeg2 ? 0 : calcSlipPct(qtys[i], c.qty, 1.5);
@@ -472,11 +560,12 @@ function allocateSteamAcrossSubset(subset, steamWalletUsd, opts, capitalUsd) {
       const blendedM2 = baseM2 * 0.72 + unitInstM2[i] * 0.28;
 
       // Queue-bottleneck penalty: discourages overloading one skin beyond the parallel exit time
-      const nextFill = estimateLeg2FillDays(c.item, c.vel, nextQ, opts.useBuyOrderForLeg2);
+      const nextFill = estimateLeg2FillDays(c.item, c.vel, nextQ, opts.useBuyOrderForLeg2, opts.marketplace);
       const bottleneckPen = nextFill > curMaxFill ? (nextFill - curMaxFill) * 0.022 : nextFill < curMaxFill ? -0.008 : 0;
 
       // Concentration guard: prevents 95%/5% lopsided splits when user wants real diversification
       const nextShare = (nextQ * c.m.steamUsd) / Math.max(1, steamWalletUsd);
+      if (strictShares && k > 1 && qtys[i] > 0 && nextShare > maxShareSoft) continue;
       const concPen = nextShare > maxShareSoft ? (nextShare - maxShareSoft) * 0.085 : 0;
 
       // Velocity & turnover quality tie-breaker
@@ -649,7 +738,9 @@ function solveLeg2ForCount(l2Cands, leg1Lines, capitalUsd, k2, opts, k1Req, k2Re
     }
   };
 
-  if (k2 === 1) {
+  if (capitalUsd >= DIVERSIFIED_BUDGET_USD || k2 > 4) {
+    for (const subset of candidateSubsets(eligible.slice(0, 18), k2)) trySubset(subset);
+  } else if (k2 === 1) {
     for (const c of eligible.slice(0, 14)) trySubset([c]);
   } else if (k2 === 2) {
     const pool = eligible.slice(0, 11);
@@ -694,7 +785,7 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
   const cleanOnly = filters.cleanOnly !== false;
   const requiredName = filters.requiredLeg1Name || null;
   const excludedExits = new Set(filters.excludedExitNames || []);
-  const strictCounts = Boolean(requiredName || filters.requireMulti);
+  const strictCounts = Boolean(requiredName || filters.requireMulti || cap >= DIVERSIFIED_BUDGET_USD || filters.buyCount > 3 || filters.sellCount > 4);
   const multiOnly = strictCounts && (!Number(filters.buyCount) || !Number(filters.sellCount));
   let minSpeed = filters.minSpeed || 'FAST';
   if (style === 'FAST') minSpeed = 'ULTRA';
@@ -715,8 +806,8 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
         ? userMaxQty
         : tier.defaultMaxQ1;
 
-  const buyCountReq = Math.max(0, Math.min(3, Number(filters.buyCount) || 0)); // 0 = Auto
-  const sellCountReq = Math.max(0, Math.min(4, Number(filters.sellCount) || 0)); // 0 = Auto
+  const buyCountReq = Math.max(0, Math.min(MAX_ENTRY_PRODUCTS, Math.floor(Number(filters.buyCount)) || 0)); // 0 = Auto
+  const sellCountReq = Math.max(0, Math.min(MAX_EXIT_PRODUCTS, Math.floor(Number(filters.sellCount)) || 0)); // 0 = Auto
 
   const leg1Pool = [];
   const leg2Pool = [];
@@ -741,7 +832,7 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
     if (m.canRecommendSteamSale && passCat && passAnom && m.effBuy >= 0.35 && m.effBuy <= cap && m.leg1ProfitPct >= 2.0 && m.leg1ProfitPct <= 64) {
       const q1Est = Math.floor(cap / m.effBuy);
       const bookOk = !isCSFloat || q1Est <= Math.max(10, qty * 0.6);
-      if (q1Est >= 1 && (requiredName || (q1Est <= effectiveMaxQ1 && bookOk))) {
+      if (q1Est >= 1 && (cap >= DIVERSIFIED_BUDGET_USD || buyCountReq > 3 || requiredName || (q1Est <= effectiveMaxQ1 && bookOk))) {
         leg1Pool.push({ item, m, vel: computeVelocityProfile(item, opts.marketplace, 1), qty, q1Est });
       }
     }
@@ -752,7 +843,7 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
     const bidAskOk = vel.bidAskPct === 0 || vel.bidAskPct >= (isCSFloat ? 85 : 88);
     const l2TierOk = minSpeed === 'MODERATE' ? allowedTiers.has(vel.tier) : vel.tier === 'A' || vel.tier === 'B';
     const l2NoKnife = !vel.isKnifeOrGlove || (cap >= 1500 && vel.sold7d >= 8 && qty >= 60);
-    const l2MinPrice = Math.max(tier.minL2Price * 0.7, cap / 60, 4);
+    const l2MinPrice = Math.max(tier.minL2Price * 0.7, cap / (cap >= DIVERSIFIED_BUDGET_USD ? 100 : 60), 4);
     const maxL2Loss = cap >= 1500 || minSpeed === 'MODERATE' ? 21 : 15.5;
     const l2NotAnom = m.leg2LossPct >= 3.0 || (vel.tier === 'A' && vel.mktVol >= 150 && m.leg2LossPct >= 0.5);
 
@@ -793,8 +884,16 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
     ? leg1Pool.find((x) => x.item.n.toLowerCase() === String(anchorName).toLowerCase())
     : null;
   if (requiredName && !anchorMatch) return null;
+  const rankedEntryCapacity = cap >= DIVERSIFIED_BUDGET_USD
+    ? leg1Pool.map((candidate) => ({
+      candidate,
+      score: Math.min(cap * 0.4, maxSafeQtyL1(candidate, cap, effectiveMaxQ1, isCSFloat) * candidate.m.effBuy)
+        * Math.max(0.01, (candidate.m.leg1ProfitPct - 10) / 100)
+    })).sort((a, b) => b.score - a.score).slice(0, 12).map(({ candidate }) => candidate)
+    : [];
   const l1Cands = Array.from(
-    new Map([...(anchorMatch ? [anchorMatch] : []), ...l1ByAlpha, ...l1MidFillers].map((x) => [x.item.n, x])).values()
+    new Map([...(anchorMatch ? [anchorMatch] : []), ...rankedEntryCapacity.slice(0, 8), ...l1ByAlpha, ...rankedEntryCapacity, ...l1MidFillers]
+      .map((candidate) => [candidate.item.n, candidate])).values()
   );
 
   const l2ByScore = [...leg2Pool]
@@ -803,27 +902,34 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
       const sb = -b.m.leg2LossPct + (b.vel.tier === 'A' ? 2.6 : 0) + Math.min(2, b.vel.turnover30Pct / 20);
       return sb - sa;
     })
-    .slice(0, 12);
+    .slice(0, cap >= DIVERSIFIED_BUDGET_USD || sellCountReq > 4 ? 24 : 12);
   const l2LowClick = [...leg2Pool]
     .filter((x) => x.m.steamUsd >= Math.max(45, cap * 0.14))
     .sort((a, b) => a.m.leg2LossPct - b.m.leg2LossPct)
     .slice(0, 4);
-  const l2Cands = Array.from(new Map([...l2ByScore, ...l2LowClick].map((x) => [x.item.n, x])).values());
+  const rankedExitCapacity = cap >= DIVERSIFIED_BUDGET_USD
+    ? leg2Pool.map((candidate) => ({
+      candidate,
+      score: Math.min(cap * 0.26, getSaleCapacity(candidate.item, opts.marketplace, 2).qty * candidate.m.steamUsd)
+        * (1 - candidate.m.leg2LossPct / 100)
+    })).sort((a, b) => b.score - a.score).slice(0, 12).map(({ candidate }) => candidate)
+    : [];
+  const l2Cands = Array.from(new Map([...rankedExitCapacity.slice(0, 8), ...l2ByScore.slice(0, 10), ...rankedExitCapacity, ...l2ByScore, ...l2LowClick]
+    .map((candidate) => [candidate.item.n, candidate])).values());
 
   // Solve TOP-3 Leg 1 baskets for k1 = 1, 2, 3 (eliminates single-pick blind spots!)
   const totalQtyLimit = filters.totalBuyQtyLimit || Infinity;
   const solveBuy = (count, topN) => solveLeg1TopForCount(
     l1Cands, cap, count, opts, effectiveMaxQ1, topN, requiredName, totalQtyLimit
   );
-  const l1ByK = {
-    1: solveBuy(1, 3),
-    2: cap >= 80 || (requiredName && buyCountReq === 2) ? solveBuy(2, 3) : [],
-    3: cap >= 220 || (requiredName && buyCountReq === 3) ? solveBuy(3, 2) : []
-  };
-
-  // Determine candidate grid for (k1, k2)
-  const k1List = buyCountReq > 0 ? [buyCountReq] : cap < 120 ? (strictCounts ? [1, 2] : [1]) : cap < 350 ? [1, 2] : [1, 2, 3];
-  const k2List = sellCountReq > 0 ? [sellCountReq] : cap < 90 ? [1] : cap < 280 ? [1, 2] : [1, 2, 3, 4];
+  const diversified = cap >= DIVERSIFIED_BUDGET_USD;
+  const k1List = buyCountReq > 0 ? [buyCountReq]
+    : diversified ? [3, 4, 5] : cap < 120 ? (strictCounts ? [1, 2] : [1]) : cap < 350 ? [1, 2] : [1, 2, 3];
+  const k2List = sellCountReq > 0 ? [sellCountReq]
+    : diversified ? [3, 4, 5, 6, 8, 10] : cap < 90 ? [1] : cap < 280 ? [1, 2] : [1, 2, 3, 4];
+  const l1ByK = Object.fromEntries([...new Set([1, 2, ...k1List])].map((count) => [
+    count, solveBuy(count, count >= 3 ? 2 : 3)
+  ]));
 
   // Always compute best 1->1 single-pair baseline across top Leg 1 candidates for honest side-by-side proof
   let baseline11 = null;
@@ -1652,7 +1758,7 @@ export function estimateBasketReality(basketMetrics, leg1ItemsMap, leg2ItemsMap,
   for (const line of bd.leg2) {
     const it = leg2ItemsMap.get(line.name.toLowerCase()) || null;
     const vel = computeVelocityProfile(it, opts.marketplace, 2);
-    const fd = estimateLeg2FillDays(it, vel, line.qty, opts.useBuyOrderForLeg2);
+    const fd = estimateLeg2FillDays(it, vel, line.qty, opts.useBuyOrderForLeg2, opts.marketplace);
     if (fd > maxExtraL2) maxExtraL2 = fd;
     if (it && (vel.tier === 'C' || vel.tier === 'D')) {
       reasons.push(
@@ -1997,72 +2103,23 @@ export function rebalanceBasketLeg(leg1Lines, leg2Lines, targetLegNum, capitalUs
       };
     });
 
-    const alloc = allocateSteamAcrossSubset(subset, totalSteamUsd, opts, cap);
-    if (alloc && alloc.lines.length > 0) {
-      const qtyByName = new Map(alloc.lines.map((l) => [l.item.n.toLowerCase(), l.qty]));
-      return leg2Lines.map((line) => ({
-        ...line,
-        qty: qtyByName.get(line.name.toLowerCase()) ?? Math.max(1, line.qty)
-      }));
-    }
-
-    // Simple fallback if subset couldn't afford 1 of every item
-    let rem = totalSteamUsd;
-    const out = leg2Lines.map((l) => ({ ...l, qty: 0 }));
-    const sortedIdx = out.map((_, idx) => idx).sort((a, b) => out[a].steamUsd - out[b].steamUsd);
-    let progressed = true;
-    while (progressed) {
-      progressed = false;
-      for (const idx of sortedIdx) {
-        if (out[idx].steamUsd > 0 && out[idx].steamUsd <= rem + 0.001) {
-          out[idx].qty += 1;
-          rem -= out[idx].steamUsd;
-          progressed = true;
-        }
-      }
-    }
-    return out;
+    const alloc = allocateSteamAcrossSubset(subset, totalSteamUsd, opts, cap, true);
+    const quantities = new Map((alloc?.lines || []).map(({ item, qty }) => [item.n.toLowerCase(), qty]));
+    return leg2Lines.map((line) => ({ ...line, qty: quantities.get(line.name.toLowerCase()) || 0 }));
   }
 
-  // Rebalance Leg 1 across remaining Leg 1 items to deploy capital cleanly
   if (!Array.isArray(leg1Lines) || leg1Lines.length === 0) return leg1Lines;
-  const out1 = leg1Lines.map((l) => ({ ...l, qty: 0 }));
-  const effCosts = out1.map((l) => calcEffectiveBuyUsd(Number(l.marketUsd) || 0, opts.buyFeePct));
-  const m1s = out1.map((l, i) => {
-    const netS = calcNetSteamUsd(Number(l.steamUsd) || 0, opts.steamFeeMode, opts.steamCustomFeePct);
-    return effCosts[i] > 0 ? netS / effCosts[i] : 0;
+  const subset = leg1Lines.map((line) => {
+    const item = findItemFn?.(line.name) || { n: line.name };
+    const effBuy = calcEffectiveBuyUsd(line.marketUsd, opts.buyFeePct);
+    const netSteam = calcNetSteamUsd(line.steamUsd, opts.steamFeeMode, opts.steamCustomFeePct);
+    return {
+      item, qty: Number(item.q) || 0, vel: computeVelocityProfile(item, opts.marketplace, 1),
+      m: { effBuy, leg1ProfitPct: effBuy > 0 ? 100 * (netSteam / effBuy - 1) : -100 }
+    };
   });
-
-  let remCash = cap;
-  // Seed 1 unit each in order of highest price first
-  const orderDesc = out1.map((_, i) => i).sort((a, b) => effCosts[b] - effCosts[a]);
-  for (const idx of orderDesc) {
-    if (effCosts[idx] > 0 && effCosts[idx] <= remCash + 0.01) {
-      out1[idx].qty = 1;
-      remCash -= effCosts[idx];
-    }
-  }
-  // Allocate remaining cash favoring higher M1 while respecting soft diversification
-  const orderByM1 = out1.map((_, i) => i).sort((a, b) => m1s[b] - m1s[a]);
-  let guard = 0;
-  while (guard < 250) {
-    guard += 1;
-    let added = false;
-    for (const idx of orderByM1) {
-      if (effCosts[idx] > 0 && effCosts[idx] <= remCash + 0.01) {
-        const it = typeof findItemFn === 'function' ? findItemFn(out1[idx].name) : null;
-        const maxBook = isCSFloat && it?.q ? Math.max(6, Math.floor(it.q * 0.5)) : 200;
-        if (out1[idx].qty < maxBook) {
-          out1[idx].qty += 1;
-          remCash -= effCosts[idx];
-          added = true;
-          break;
-        }
-      }
-    }
-    if (!added) break;
-  }
-  return out1;
+  const allocation = allocateEntrySubset(subset, cap, opts, 200, Infinity, true);
+  return leg1Lines.map((line, i) => ({ ...line, qty: allocation[i].qty }));
 }
 
 /**

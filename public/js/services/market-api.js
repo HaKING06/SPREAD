@@ -9,7 +9,7 @@ const VERIFY_TTL_MS = 15 * 60 * 1000;
 const VERIFY_RETRY_MS = 60 * 1000;
 const VERIFIED_STEAM_FIELDS = [
   'st24', 'st24Checked', 'stHist', 'st7', 'st30', 'stLast', 'stLastH',
-  'stAvg7', 'stAvg30', 'stReal', 'stSales', 'stMed', 'stBuyOrd',
+  'stAvg7', 'stAvg30', 'stPeakDay30', 'stMedian30', 'stReal', 'stSales', 'stMed', 'stBuyOrd',
   'stHistoryScope', 'stSellOrd', 'stSellCnt', 'stBuyCnt', 'stVerifiedAt', 'stAskVerifiedAt'
 ];
 
@@ -100,6 +100,8 @@ function mergeCatalogAndPrices(catalogItems, priceMap, customItems = []) {
       stLastH: Number(p.stLastH) || 0,
       stAvg7: Number(p.stAvg7) || 0,
       stAvg30: Number(p.stAvg30) || 0,
+      stPeakDay30: Number(p.stPeakDay30) || 0,
+      stMedian30: Number(p.stMedian30) || 0,
       stReal: Number(p.stReal) || 0,
       stSales: Array.isArray(p.stSales) ? p.stSales : [],
       stMed: Number(p.stMed) || 0,
@@ -210,7 +212,7 @@ export class MarketService {
           params.push(`name=${encodeURIComponent(n)}`);
           params.push(`nid=${Number(refIt?.nid) || 0}`);
         }
-        const res = await fetchJsonSafe(`/api/steam-verify?v=8&mkt=${mkt}&${params.join('&')}`, 9000);
+        const res = await fetchJsonSafe(`/api/steam-verify?v=9&mkt=${mkt}&${params.join('&')}`, 9000);
         if (res?.ok && res.items) {
           for (const [k, v] of Object.entries(res.items)) {
             const fetchedAt = Date.parse(res.updatedAt) || Date.now();
@@ -260,6 +262,8 @@ export class MarketService {
                 stLastH: Number(rec.lastSaleAgeH) || 0,
                 stAvg7: Number(rec.avg7Usd) || 0,
                 stAvg30: Number(rec.avg30Usd) || 0,
+                stPeakDay30: Number(rec.peakDay30) || 0,
+                stMedian30: Number(rec.median30Usd) || 0,
                 stReal: Number(rec.realisticSellUsd) || 0,
                 stSales: Array.isArray(rec.recentSales) ? rec.recentSales : []
               }

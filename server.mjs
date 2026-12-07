@@ -405,7 +405,7 @@ function parseSteamSummaryCount(htmlStr) {
     }
 
     const mkt = (reqUrl.searchParams.get('mkt') || 'CSFLOAT').toUpperCase() === 'YOUPIN' ? 'YOUPIN' : 'CSFLOAT';
-    const key = `v8:${mkt}:${names.map((n) => `${n}:${nidMap.get(n) || 0}`).join(';;')}`;
+    const key = `v9:${mkt}:${names.map((n) => `${n}:${nidMap.get(n) || 0}`).join(';;')}`;
     const now = Date.now();
     const cached = cacheStore.steamVerify.get(key);
     if (cached && now < cached.expiresAt) {
@@ -490,6 +490,8 @@ function parseSteamSummaryCount(htmlStr) {
             entry.lastSaleAgeH = parsedHist.lastSaleAgeH;
             entry.avg7Usd = parsedHist.avg7Usd;
             entry.avg30Usd = parsedHist.avg30Usd;
+            entry.peakDay30 = parsedHist.peakDay30;
+            entry.median30Usd = parsedHist.median30Usd;
             entry.recentSales = parsedHist.recentSales;
             const lowestAsk = entry.steamSellOrderUsd || entry.lowestUsd || 0;
             entry.realisticSellUsd = calcRealisticSteamSell({
