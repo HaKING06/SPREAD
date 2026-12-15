@@ -1,5 +1,10 @@
 # Changelog
 
+## 12.4.1 - 2026-12-15
+
+- Serve SPREAD tool routes directly on Cloudflare with route-specific canonical and language links.
+- Include both language versions of the tracker and add reciprocal sitemap language links.
+
 ## 12.4.0 - 2026-12-07
 
 - Show comparable net totals and a separately labeled difference when switching plans.

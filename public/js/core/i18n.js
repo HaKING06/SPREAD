@@ -3,9 +3,12 @@
  *
  * Language Resolution Priority:
  *  1. Explicit URL query param (?lang=tr or ?lang=en)
- *  2. User's saved localStorage preference (spread_haking_tr_v1_lang)
- *  3. Browser language detection: starts with "tr" -> Turkish ('tr'), all others -> English ('en')
+ *  2. Language of a localized page URL
+ *  3. User's saved localStorage preference (spread_haking_tr_v1_lang)
+ *  4. Browser language detection: starts with "tr" -> Turkish ('tr'), all others -> English ('en')
  */
+
+import { PATH_TO_TAB, ROUTES } from './config.js';
 
 export const LANG_STORAGE_KEY = 'spread_haking_tr_v1_lang';
 
@@ -760,6 +763,14 @@ export function detectInitialLanguage() {
       currentLang = qLang;
       return currentLang;
     }
+    const path = (window.location.pathname || '').replace(/\/$/, '');
+    const tab = PATH_TO_TAB[path.slice(1)];
+    const route = Object.hasOwn(ROUTES, tab) ? ROUTES[tab] : null;
+    if (route && route.path !== route.trPath) {
+      currentLang = path === route.trPath ? 'tr' : 'en';
+      return currentLang;
+    }
+
     const saved = localStorage.getItem(LANG_STORAGE_KEY);
     if (saved === 'tr' || saved === 'en') {
       currentLang = saved;

@@ -1,3 +1,5 @@
+import { BRAND, PATH_TO_TAB, ROUTES } from '../public/js/core/config.js';
+import { DICT } from '../public/js/core/i18n.js';
 import { calcRealisticSteamSell, extractSteamPriceHistory } from './steam-history.js';
 /**
  * SPREAD (spread.haking.tr) — Cloudflare Worker + Static Assets Entry Point
@@ -740,6 +742,40 @@ function parseSteamSummaryCount(htmlStr) {
         return response;
       }
 
+  async function serveAppRoute(request, env, tab) {
+    const url = new URL(request.url);
+    const route = ROUTES[tab];
+    const isTurkish = route.trPath !== route.path && url.pathname === route.trPath;
+    const lang = isTurkish ? 'tr' : 'en';
+    const title = DICT[lang][`route.${tab}.title`];
+    const canonical = isTurkish ? route.trPath : route.path;
+    const response = await env.ASSETS.fetch(new Request(new URL('/', url), request));
+    if (!response.ok || request.method === 'HEAD' || tab === 'calculator') {
+      return response;
+    }
+
+    return new HTMLRewriter()
+      .on('html', {
+        element(element) { element.setAttribute('lang', lang); }
+      })
+      .on('title', {
+        element(element) { element.setInnerContent(title); }
+      })
+      .on('link[rel="canonical"]', {
+        element(element) { element.setAttribute('href', BRAND.url + canonical); }
+      })
+      .on('link[hreflang="en"], link[hreflang="x-default"]', {
+        element(element) { element.setAttribute('href', BRAND.url + route.path); }
+      })
+      .on('link[hreflang="tr"]', {
+        element(element) { element.setAttribute('href', BRAND.url + route.trPath); }
+      })
+      .on('meta[property="og:url"]', {
+        element(element) { element.setAttribute('content', BRAND.url + canonical); }
+      })
+      .transform(response);
+  }
+
   export default {
       async fetch(request, env, ctx) {
         const url = new URL(request.url);
@@ -761,6 +797,10 @@ function parseSteamSummaryCount(htmlStr) {
         }
 
         if (env.ASSETS) {
+          const route = url.pathname.slice(1);
+          if (route && Object.hasOwn(PATH_TO_TAB, route) && ['GET', 'HEAD'].includes(request.method)) {
+            return serveAppRoute(request, env, PATH_TO_TAB[route]);
+          }
           return env.ASSETS.fetch(request);
         }
 

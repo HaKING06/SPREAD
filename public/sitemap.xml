@@ -18,6 +18,8 @@
   </url>
   <url>
     <loc>https://spread.haking.tr/tarayici</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://spread.haking.tr/scanner"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://spread.haking.tr/tarayici"/>
     <changefreq>daily</changefreq>
     <priority>0.85</priority>
   </url>
@@ -30,6 +32,8 @@
   </url>
   <url>
     <loc>https://spread.haking.tr/akademi</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://spread.haking.tr/academy"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://spread.haking.tr/akademi"/>
     <changefreq>weekly</changefreq>
     <priority>0.85</priority>
   </url>
@@ -42,11 +46,20 @@
   </url>
   <url>
     <loc>https://spread.haking.tr/hakkinda</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://spread.haking.tr/about"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://spread.haking.tr/hakkinda"/>
     <changefreq>weekly</changefreq>
     <priority>0.75</priority>
   </url>
   <url>
     <loc>https://spread.haking.tr/tracker</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://spread.haking.tr/tracker"/>
+    <xhtml:link rel="alternate" hreflang="tr" href="https://spread.haking.tr/takip"/>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://spread.haking.tr/takip</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://spread.haking.tr/tracker"/>
     <xhtml:link rel="alternate" hreflang="tr" href="https://spread.haking.tr/takip"/>
     <changefreq>weekly</changefreq>

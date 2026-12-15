@@ -165,7 +165,6 @@ async function main() {
     'public/index.html',
     'public/css/mobile.css',
     'public/_headers',
-    'public/_redirects',
     'public/assets/brand/logo.jpg',
     'public/assets/brand/logo-192.png',
     'public/assets/brand/logo-512.png',
