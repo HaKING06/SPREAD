@@ -2326,3 +2326,7 @@
 .agent-plan-option { align-content: start; }
 .agent-chip.txt-crimson { color: var(--crimson); }
 .agent-risk-details > .btn, .execution-review > .btn { min-height: 44px; white-space: normal; }
+
+.agent-plan-option.patient-offer { margin-top: 10px; border-left: 3px solid var(--amber, #d49a16); }
+.patient-offer .strategy-data-note { margin: 0; }
+.patient-offer .btn { min-height: 42px; white-space: normal; }

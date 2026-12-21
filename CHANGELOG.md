@@ -1,5 +1,10 @@
 # Changelog
 
+## 12.8.0 - 2026-12-21
+
+- Use grouped integer lots to search medium budgets across up to five entry and six exit products.
+- Compare a higher estimated patient basket alongside the fast basket, including stress, time and Steam coverage.
+
 ## 12.7.0 - 2026-12-21
 
 - Scan all eligible single pairs at whole quantities, then simulate the strongest cash matches and diversified shortlist.

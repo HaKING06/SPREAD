@@ -333,6 +333,65 @@ function allocateEntrySubset(subset, cap, opts, maxQty, totalQtyLimit = Infinity
   return subset.map((cand, i) => ({ cand, qty: counts[i] }));
 }
 
+// Grouped knapsack for mid-sized wallets. Keep the best candidate per spend
+// band and product count. Bands prune the search, never round an actual order.
+function entryFrontier(pool, budget, opts, maxQty, counts, totalLimit, conversion) {
+  const slots = Math.max(...counts);
+  const bins = 128;
+  const states = Array.from({length: slots+1}, () => new Array(bins+1));
+  states[0][0] = { spent:0, score:0, units:0 };
+  const groups = new Map();
+  for (const c of pool) {
+    if (c.m.m1 * conversion <= 1) continue;
+    const limit = Math.min(totalLimit, maxSafeQtyL1(c, budget, maxQty, opts.marketplace !== 'YOUPIN'));
+    if (!limit) continue;
+    const lots = [];
+    let lastBand = -1;
+    for (let qty = 1; qty <= limit; qty++) {
+      const gross = qty * c.m.effBuy;
+      const cost = gross + slipCost(gross, qty, c.qty, 1.8);
+      const score = qty * c.m.netSteam * conversion - cost;
+      if (score <= 0) continue;
+      const band = Math.floor(cost * bins / budget);
+      if (band === lastBand && qty > 2 && lots.length > 1) {
+        if (lots.at(-1).score >= score) continue;
+        lots.pop();
+      }
+      lots.push({c,qty,cost,score});
+      lastBand = band;
+    }
+    if (!lots.length) continue;
+    const key = bookKey(c.item);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(...lots);
+  }
+  for (const lots of groups.values()) {
+    for (let k = slots; k >= 1; k--) {
+      for (const prev of states[k-1]) {
+        if (!prev) continue;
+        for (const lot of lots) {
+          const spent = prev.spent + lot.cost;
+          if (spent > budget || prev.units + lot.qty > totalLimit) continue;
+          const band = Math.floor(spent * bins / budget);
+          const score = prev.score + lot.score;
+          if (states[k][band]?.score >= score) continue;
+          states[k][band] = {prev,lot,spent,score,units:prev.units+lot.qty};
+        }
+      }
+    }
+  }
+  const result = new Map();
+  for (const k of counts) {
+    const leaders = states[k].filter(Boolean).sort((a,b) => b.score - a.score).slice(0, 2);
+    result.set(k,leaders.map(state => {
+      const lines = [];
+      for (let p = state; p.lot; p = p.prev) lines.push(buildLeg1Line(p.lot.c,p.lot.qty,opts));
+      return lines.sort((a,b) => b.spentUsd-a.spentUsd);
+    }));
+  }
+  return result;
+}
+
 function solveLeg1TopForCount(cands, cap, k, opts, effectiveMaxQ1, topN = 3, requiredName = null, totalQtyLimit = Infinity) {
   const isCSFloat = opts.marketplace !== 'YOUPIN';
   const top = cands.slice(0, cap >= DIVERSIFIED_BUDGET_USD ? 24 : 14);
@@ -1147,13 +1206,21 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
     l1Cands, cap, count, opts, effectiveMaxQ1, topN, requiredName, totalQtyLimit
   );
   const diversified = cap >= DIVERSIFIED_BUDGET_USD;
+  const midWallet = cap >= 120 && cap < DIVERSIFIED_BUDGET_USD && !filters.complement && !requiredName;
   const k1List = filters.complement ? [1,2,3].filter(k => k <= filters.openBuys) : buyCountReq > 0 ? [buyCountReq]
-    : diversified ? [1, 2, 3, 4, 5] : cap < 120 ? (strictCounts ? [1, 2] : [1]) : cap < 350 ? [1, 2] : [1, 2, 3];
+    : diversified || midWallet ? [1, 2, 3, 4, 5] : cap < 120 ? (strictCounts ? [1, 2] : [1]) : cap < 350 ? [1, 2] : [1, 2, 3];
   const k2List = filters.complement ? [1,2,3,4].filter(k => k <= filters.openExits) : sellCountReq > 0 ? [sellCountReq]
-    : diversified ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : cap < 280 ? [1, 2] : [1, 2, 3, 4];
+    : diversified ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : midWallet && cap >= 350 ? [1, 2, 3, 4, 5, 6] : cap < 280 ? [1, 2] : [1, 2, 3, 4];
   const l1ByK = Object.fromEntries([...new Set([1, 2, ...k1List])].map((count) => [
     count, solveBuy(count, profitSearch && !requiredName ? (cap < 120 ? 8 : 4) : count >= 3 ? 2 : 3)
   ]));
+
+  if (midWallet && profitSearch) {
+    const exits = [...leg2Pool].sort((a,b) => b.m.m2 - a.m.m2);
+    const rate = exits[Math.min(4, exits.length - 1)].m.m2;
+    const frontier = entryFrontier(leg1Pool, cap, opts, effectiveMaxQ1, k1List, totalQtyLimit, rate);
+    for (const [k, rows] of frontier) l1ByK[k].push(...rows);
+  }
 
   // Always compute best 1->1 single-pair baseline across top Leg 1 candidates for honest side-by-side proof
   let baseline11 = null;

@@ -121,3 +121,15 @@ for (const changes of [{cfPeakDay7:17},{stPeakDay7:12},{cfVerifiedAt:stamp-2*day
   assert.equal(evaluateItemMetrics({...premium,...changes},opts).supportedPremium,false);
 const stats = analyzeCapitalStrategies(items, opts, 500).searchStats;
 assert.ok(stats.scannedPairs >= stats.profitablePairs && stats.profitablePairs >= stats.targetPairs && stats.scannedPairs > 0);
+
+// Mid-budget search must preserve capacity, independent books and manual limits.
+for (const filter of [{}, {style:'PATIENT'}, {buyCount:2,sellCount:2,style:'PATIENT'}, {style:'LOW_QTY'}]) {
+  const p = optimizeMultiItemBasket(items,opts,900,{...filter,requireMulti:true})?.plan;
+  assert.ok(p && p.entryCostUsd <= 900 && p.totalSteamUsedUsd <= p.totalNetSteamUsd);
+  if (filter.buyCount) assert.deepEqual([p.k1,p.k2],[2,2]);
+  if (filter.style === 'LOW_QTY') assert.ok(p.totalQ1 <= 10);
+  const lines = [...p.leg1Lines,...p.leg2Lines];
+  assert.equal(new Set(lines.map(l => l.item.mhn || l.item.n)).size,lines.length);
+  assert.ok(lines.every(l => l.qty > 0 && Number.isInteger(l.qty) && l.qty <= l.saleCapacity.qty));
+  assert.equal(Math.round((p.exitProceedsUsd - p.entryCostUsd)*100),Math.round(p.cashOnlyProfitUsd*100));
+}

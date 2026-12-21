@@ -1279,7 +1279,7 @@ export function initCalculatorView(app) {
       buyCount: Number(s.splitBuyCount) || 0,
       sellCount: Number(s.splitSellCount) || 0,
       requireMulti: true,
-      anchorLeg1Name: ap?.leg1?.item?.n || ''
+      anchorLeg1Name: advisorFilters.style === 'PATIENT' ? null : ap?.leg1?.item?.n || ''
     };
     const basketOpts = { ...evalOpts, metricCache: new Map() };
     const basketRes = app.items.length
@@ -1289,8 +1289,16 @@ export function initCalculatorView(app) {
     lastBasket = pl;
     const planNames = pl ? [...pl.leg1Lines, ...pl.leg2Lines].map(l => l.item.n) : [];
     const singleNames = ap ? [ap.leg1.item.n, ap.leg2.item.n] : [];
-    const checking = [...planNames, ...singleNames].some(n => now - (quoteAttempts.get(s.marketplace + ':' + n) || 0) >= 15 * 60 * 1000);
-    const pending = hydratePlan(splitActive ? [...planNames, ...singleNames] : [...singleNames, ...planNames]);
+    // Compare a longer horizon on the same quotes, without changing the active speed filter.
+    const alternative = splitActive && pl && s.capitalUsd < 1500 && advisorFilters.style === 'ALL'
+      && advisorFilters.minSpeed === 'FAST'
+      ? optimizeMultiItemBasket(app.items, basketOpts, s.capitalUsd, {
+          ...basketFilters, style: 'PATIENT', minSpeed: 'MODERATE', anchorLeg1Name: null
+        })?.plan : null;
+    const patientOffer = alternative && alternative.cashOnlyProfitUsd > pl.cashOnlyProfitUsd + 0.01 ? alternative : null;
+    const extraNames = patientOffer ? [...patientOffer.leg1Lines, ...patientOffer.leg2Lines].map(l => l.item.n) : [];
+    const checking = [...planNames, ...singleNames, ...extraNames].some(n => now - (quoteAttempts.get(s.marketplace + ':' + n) || 0) >= 15 * 60 * 1000);
+    const pending = hydratePlan(splitActive ? [...planNames, ...singleNames, ...extraNames] : [...singleNames, ...planNames]);
     const basketMc = pl
       ? runMonteCarloSimulation({
         leg1Lines: pl.leg1Lines,
@@ -1395,10 +1403,21 @@ export function initCalculatorView(app) {
       return el('section', { className: 'agent-plan-comparison' },
         el('h4', null, trNow ? 'Planları karşılaştır · Tahmini nakit kârı' : 'Compare plans · Estimated cash profit'),
         el('div', { className: 'agent-plan-options' }, option(false, single), option(true, basket)),
+        patientOffer ? el('div', {className:'agent-plan-option patient-offer'},
+          el('strong', null, trNow ? 'Sabırlı sepet · Toplam tahmini nakit kârı' : 'Patient basket · Total estimated cash profit'),
+          el('span', {className:'num'}, money(patientOffer.cashOnlyProfitUsd, true)),
+          el('p', {className:'strategy-data-note'}, trNow
+            ? `~${patientOffer.minDays}–${patientOffer.maxDays} gün · Fiyat stresi ${money(patientOffer.stressProfitUsd,true)} · Steam veri kapsamı %${patientOffer.execution.coveragePct}`
+            : `~${patientOffer.minDays}–${patientOffer.maxDays} days · Stress ${money(patientOffer.stressProfitUsd,true)} · Steam coverage ${patientOffer.execution.coveragePct}%`),
+          el('button',{className:'btn btn-sm',type:'button',onClick:() => {
+            document.querySelector('[data-adv-style="PATIENT"]')?.click();
+            basketHost?.scrollIntoView({block:'start'});
+          }},trNow ? 'Sabırlı sepeti incele' : 'View patient basket')
+        ) : null,
         hasBoth && Math.abs(difference) >= 0.01
           ? el('p', { className: 'strategy-data-note' }, trNow
-            ? `Fark: ${money(Math.abs(difference))} · ${difference > 0 ? 'Sepet planı daha yüksek' : 'Tekli plan daha yüksek'}`
-            : `Difference: ${money(Math.abs(difference))} · ${difference > 0 ? 'Basket plan is higher' : 'Single plan is higher'}`)
+            ? `Tekli ve sepet farkı: ${money(Math.abs(difference))} · ${difference > 0 ? 'Sepet planı daha yüksek' : 'Tekli plan daha yüksek'}`
+            : `Single vs basket: ${money(Math.abs(difference))} · ${difference > 0 ? 'Basket plan is higher' : 'Single plan is higher'}`)
           : null
       );
     };
