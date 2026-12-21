@@ -1,3 +1,4 @@
+import {archiveBatch} from './archive.js';
 import {steamBuckets, steamRecord} from './steam-history.js';
 
 export const STATE_KEY = 'market-evidence-v1';
@@ -87,6 +88,7 @@ export async function collectMarkets(env,parseGraph,now=Date.now()) {
       return 1;
     })
   ]);
+  if(env.CS2_SH_API_KEY) await archiveBatch(env.CS2_SH_API_KEY,names,state,previous,now,parseGraph);
   state.finished=Date.now();
   await store.put(STATE_KEY,JSON.stringify(state));
 }

@@ -172,3 +172,30 @@ const smaller=optimizeMultiItemBasket(items,opts,500,checkFilters)?.plan;
 const larger=optimizeMultiItemBasket(items,opts,900,checkFilters)?.plan;
 assert.ok(smaller && larger && larger.cashOnlyProfitUsd >= smaller.cashOnlyProfitUsd);
 assert.ok(larger.entryCostUsd <= 900 && larger.totalSteamUsedUsd <= larger.totalNetSteamUsd);
+
+import {archiveBatch} from '../src/archive.js';
+import {qualifies} from '../public/js/core/portfolio.js';
+import {steamFields as archiveFields} from '../src/steam-history.js';
+{
+  const time=Date.now(),stamp=new Date(time-60000).toISOString();
+  const state={steam:{},cash:{},stats:{}},oldFetch=globalThis.fetch;
+  const trade={bucket:stamp,price:10,volume:3};
+  try {
+    globalThis.fetch=async url=>Response.json({currency:'USD',items:{A:
+      url.endsWith('/steam')?{data:[trade,trade]}:url.endsWith('/csfloat')?
+        {data:[{date:stamp.slice(0,10),price:9,volume:4}]}:
+        {updated_at:stamp,collected_at:stamp,depth:{asks:{prices:[11],volumes:[1]}}}}});
+    await archiveBatch('fixture',['A'],state,{},time,parseCsfloatGraph);
+    const item={...archiveFields(state.steam.A,time),cfVerifiedAt:time,cfAvg7:9,cf7:4,cf30:4};
+    assert.equal(item.st30,3);
+    assert.equal(state.cash.A.sold30d,4);
+    assert.equal(archiveFields(state.steam.A,time+900000).stSellOrd,undefined);
+    const plan={cashOnlyProfitUsd:1,stressProfitUsd:0,leg1Lines:[{item}],leg2Lines:[{item,qty:1}]};
+    assert.ok(qualifies(plan,true));
+    assert.ok(!qualifies({...plan,stressProfitUsd:-0.01},true));
+    assert.ok(!qualifies({...plan,stressProfitUsd:-1562,cashOnlyProfitUsd:240},false));
+    globalThis.fetch=async()=>new Response(null,{status:429});
+    await archiveBatch('fixture',['A'],state,{},time,parseCsfloatGraph);
+    assert.ok(state.stats.archive.retryAt>=time+1800000);
+  } finally {globalThis.fetch=oldFetch;}
+}

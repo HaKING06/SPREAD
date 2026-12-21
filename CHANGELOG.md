@@ -1,5 +1,10 @@
 # Changelog
 
+## 13.2.0 - 2026-12-21
+
+- Require observed Steam sales, fresh listings, CSFloat exit history and nonnegative stress in the default portfolio scan.
+- Limit downside on optional estimates, separate trapped wallet funds and support an optional CS2_SH_API_KEY archive provider.
+
 ## 13.1.0 - 2026-12-21
 
 - Compare independent baskets on a separate indicative screen. Preserve strict Steam verification.

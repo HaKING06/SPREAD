@@ -1277,29 +1277,38 @@ export function initCalculatorView(app) {
       scanWorker?.terminate();
       scanKey=identity;
       const tr=isTr();
-      const label=tr?'Bütçeyi bölerek tahmini sepetleri tara':'Scan indicative split portfolios';
+      const label=tr?'30 günlük satışlarla sepet tara':'Scan baskets using 30-day sales';
+      const preview=el('input',{type:'checkbox'});
+      const mode=el('label',{className:'scan-mode'},preview,tr?'Teyitsiz tahminleri de tara':'Include unverified estimates');
       const button=el('button',{className:'btn',type:'button'},label);
       const output=el('div');
-      scan.replaceChildren(button,el('span',{className:'strategy-data-note'},tr
-        ? 'Bağımsız ön hesap · Güncel ilanı teyit edilmemiş ürünleri de içerir. Ana öneriyi değiştirmez.'
-        : 'Separate estimate including unverified listings. Your main plan stays unchanged.'),output);
+      scan.replaceChildren(button,mode,el('span',{className:'strategy-data-note'},tr
+        ? 'Standart tarama güncel Steam ilanı, Steam ve CSFloat satışları ve stres altında en az başabaş sonuç gerektirir. Teyitsiz taramada olası nakit açığı tahmini kârla sınırlıdır.'
+        : 'Default scan requires recent Steam asks, Steam and CSFloat sales and nonnegative stressed cash. Indicative scans limit stressed cash shortfall to projected profit.'),output);
+      preview.onchange=()=>{
+        output.replaceChildren();
+        button.textContent=preview.checked?(tr?'Teyitsiz tahminleri tara':'Scan estimates'):label;
+      };
       button.onclick=()=>{
         button.disabled=true;
+        preview.disabled=true;
         button.textContent=tr?'Sepetler karşılaştırılıyor…':'Comparing portfolios…';
         const worker=scanWorker=new Worker('/js/portfolio-worker.js',{type:'module'});
         const finish=()=>{
           worker.terminate();
           button.disabled=false;
-          button.textContent=label;
+          preview.disabled=false;
+          button.textContent=preview.checked?(tr?'Teyitsiz tahminleri tara':'Scan estimates'):label;
         };
         worker.onerror=()=>{finish();output.textContent=tr?'Tarama tamamlanamadı.':'Scan failed.';};
         worker.onmessage=({data:r})=>{
           finish();
-          if (!r) {output.textContent=tr?'Uygun kârlı plan bulunamadı.':'No profitable plan found.';return;}
+          if (!r) {output.textContent=tr?'Satış verisi ve risk koşullarını karşılayan kârlı sepet bulunamadı.':'No profitable basket met the data and risk requirements.';return;}
           const warning=tr?'Fiyat stresinde net sonuç':'Net under price stress';
           output.replaceChildren(
-            el('strong',null,(tr?'Teyit bekleyen tahmini nakit kârı ':'Unverified estimated cash profit ')+money(r.profit/100,true)),
+            el('strong',null,(r.strict?(tr?'Satış verili tahmini nakit kârı ':'Sales-backed estimated cash profit '):(tr?'Teyit bekleyen tahmini nakit kârı ':'Unverified estimated cash profit '))+money(r.profit/100,true)),
             el('div',{className:r.stress<0?'scan-stress':''},warning+' '+money(r.stress/100,true)),
+            el('div',null,(tr?'Streste Steam’de kalan ':'Steam wallet under stress ')+money(r.plans.reduce((a,p)=>a+p.execution.walletUsd,0))),
             el('div',null,tr? r.scanned+' ürün · Kullanılan '+money(r.spent/100)+' · Boşta '+money(budget-r.spent/100)
               :r.scanned+' items · Used '+money(r.spent/100)+' · Idle '+money(budget-r.spent/100)),
             ...r.plans.map((p,i)=>el('details',null,
@@ -1310,7 +1319,7 @@ export function initCalculatorView(app) {
                 ...lines.map(l=>el('div',null,l.qty+' × '+l.item.n+' · '+money(leg?l.steamCostUsd:l.spentUsd)))
               ]))));
         };
-        worker.postMessage({items:app.items,opts:evalOpts,budget,filters:{...advisorFilters}});
+        worker.postMessage({items:app.items,opts:evalOpts,budget,filters:{...advisorFilters,strict:!preview.checked}});
       };
     }
     const basketHost = document.getElementById('basketBlueprintPanel');

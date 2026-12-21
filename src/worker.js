@@ -862,7 +862,7 @@ function parseSteamSummaryCount(htmlStr) {
 
         if (url.pathname === '/api/collector' && request.method === 'GET') {
           const {started,finished,size,steam,cash,stats}=await readCollector(env);
-          return Response.json({started,finished,size,steam:Object.keys(steam||{}).length,
+          return Response.json({archiveConfigured:Boolean(env.CS2_SH_API_KEY),started,finished,size,steam:Object.keys(steam||{}).length,
             cash:Object.keys(cash||{}).length,stats},{headers:{'Cache-Control':'no-store'}});
         }
         if (url.pathname === '/api/market' && request.method === 'GET') {

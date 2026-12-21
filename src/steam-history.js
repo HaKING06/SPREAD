@@ -67,9 +67,10 @@ export function steamFields(record, now = Date.now()) {
   const {observed, ask, levels, bid, history:h} = record;
   const age = now - observed;
   if (age < -120000 || age >= 6*3600000) return {};
-  const freshAsk = age < 900000 && ask > 0;
+  const askTime=record.askAt??observed;
+  const freshAsk = now-askTime>=-120000 && now-askTime<900000 && ask>0;
   return {
-    ...(freshAsk ? {stSellOrd:ask, stAskVerifiedAt:observed, stBuyOrd:bid,
+    ...(freshAsk ? {stSellOrd:ask, stAskVerifiedAt:askTime, stBuyOrd:bid,
       stSellCnt: levels?.[0]?.[1] || 1, stAskLevels:levels || []} : {}),
     ...(h ? {stVerifiedAt:observed, stHistoryVerifiedAt:observed, stHistoryScope:'exact-usd', stHist:true,
       st24:h.sold24h, st24Checked:true, st24VerifiedAt:observed, st7:h.sold7d, st30:h.sold30d,
@@ -82,7 +83,10 @@ export function steamFields(record, now = Date.now()) {
 export function extractSteamPriceHistory(html, exactName, nowSec = Math.floor(Date.now() / 1000)) {
   const data = steamQuery(html,exactName,'pricehistory');
   if (data?.ecurrency !== 1 || !Array.isArray(data.prices)) return null;
-  const rows = data.prices;
+  return summarizeSales(data.prices,nowSec);
+}
+
+export function summarizeSales(rows,nowSec) {
 
   const sales = rows
     .map((row) => ({ t: Number(row?.time), p: Number(row?.price_median), q: Number(row?.purchases) }))

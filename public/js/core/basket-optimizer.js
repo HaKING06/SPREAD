@@ -1225,6 +1225,26 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
 
   if (leg1Pool.length === 0 || leg2Pool.length === 0) return null;
 
+  if (filters.pairScreen) {
+    const affordable=leg2Pool.filter(c=>c.m.steamUsd<=cap*1.65).sort((a,b)=>b.m.m2-a.m.m2);
+    const exits=[...new Set([...affordable.slice(0,80),...affordable.filter(x=>x.m.steamUsd<cap/6).slice(0,45)])];
+    const entries = leg1Pool.sort((a,b)=>b.m.leg1ProfitPct-a.m.leg1ProfitPct).slice(0,48);
+    for (const c of entries) {
+      const max=maxSafeQtyL1(c,cap,effectiveMaxQ1,isCSFloat);
+      for (let q=1;q<=max;q+=Math.max(1,Math.floor(max/32))) {
+        const entry=buildLeg1Line(c,q,opts);
+        for (const x of exits) {
+          if (bookKey(c.item)===bookKey(x.item)) continue;
+          const qty=exitLimit(x,x.capacity,entry.netSteamUsd,cap,isCSFloat);
+          if (qty*x.m.netSell<=entry.spentUsd+entry.slippageUsd) continue;
+          const out=buildLeg2Line(x,qty,opts);
+          filters.pairScreen(evaluateFullBasket([entry],{lines:[out]},cap,opts,1,1));
+        }
+      }
+    }
+    return null;
+  }
+
   // Curated diverse elite pools (include mid-price Knapsack complements + top-profit anchors)
   const l1ByAlpha = [...leg1Pool]
     .sort((a, b) => {
@@ -2683,4 +2703,8 @@ function inferCatFallback(name) {
   if (String(name || '').startsWith('★') && /Gloves|Wraps/i.test(name)) return 'Gloves';
   if (String(name || '').startsWith('★')) return 'Knives';
   return 'Skin';
+}
+
+export function scanCashPairs(items,opts,cap,filters,accept) {
+  searchBasketAtBudget(items,opts,cap,{...filters,pairScreen:accept},true);
 }
