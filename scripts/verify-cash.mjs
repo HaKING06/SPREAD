@@ -102,3 +102,7 @@ for (const budget of [15, 50, 100, 500, 1500, 5000]) {
   assert.ok(route.k1 <= 5 && route.k2 <= 10);
   assert.ok(route.totalSteamUsedUsd <= route.totalNetSteamUsd + 1e-8);
 }
+
+import { optimizeParallelBaskets as splitPatient } from '../public/js/core/basket-optimizer.js';
+const patient = splitPatient(items, {...opts, metricCache: undefined}, 5000, {directSplit:true, minSpeed:'MODERATE'});
+assert.ok(patient && patient.plans.length === 2 && patient.spentUsd <= 5000);

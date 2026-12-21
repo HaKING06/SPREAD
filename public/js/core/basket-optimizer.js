@@ -930,6 +930,7 @@ export function optimizeParallelBaskets(items, opts, capitalUsd, filters = {}) {
   if (capitalUsd < DIVERSIFIED_BUDGET_USD) return null;
   const half = Math.floor(capitalUsd * 50) / 100;
   const budgets = [half, Math.round((capitalUsd - half) * 100) / 100];
+  opts = { ...opts, metricCache: opts.metricCache || new Map() };
   const planAt = (pool, budget) => filters.directSplit
     ? searchBasketAtBudget(pool, opts, budget, { ...filters, requireMulti: true }, true)?.plan
     : optimizeMultiItemBasket(pool, opts, budget, { ...filters, requireMulti: true })?.plan;
