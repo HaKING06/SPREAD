@@ -1,5 +1,9 @@
 # Changelog
 
+## 13.0.0 - 2026-12-21
+
+- Run scheduled market collection on Cloudflare with persistent cursors, per-source cooldowns and a public freshness endpoint.
+
 ## 12.9.1 - 2026-12-21
 
 - Recheck expired Steam asks for promising sales-backed routes on budget and filter changes.

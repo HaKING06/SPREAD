@@ -1,3 +1,4 @@
+import {cashFields,readCollector,collectMarkets} from './collector.js';
 import { readSkinport, historyUrl, validateVolume } from './volume.js';
 import { BRAND, PATH_TO_TAB, ROUTES } from '../public/js/core/config.js';
 import { DICT } from '../public/js/core/i18n.js';
@@ -106,6 +107,14 @@ function expandSearchTokens(normQ) {
   return out;
 }
 
+async function readEvidence(env) {
+  const [steam,state]=await Promise.all([readSteamFeed(),readCollector(env).catch(()=>({}))]);
+  for (const [name,row] of Object.entries(state.steam||{})) {
+    if (row.observed > (steam[name]?.observed||0)) steam[name]=row;
+  }
+  return {steam,cash:state.cash||{}};
+}
+
 async function readSteamFeed() {
   try {
     const data = await fetchJsonWithTimeout('https://raw.githubusercontent.com/HaKING06/SPREAD/steam-data/steam.json',4500);
@@ -145,7 +154,7 @@ async function handleApiMarket(request, env, ctx) {
       fetchFeed('steam'),
       fetchFeed('youpin'),
       fetchFeed('marketCsgo', 'marketVol'),
-      loadHistory(sourceTimes), readSteamFeed()
+      loadHistory(sourceTimes), readEvidence(env)
     ]);
 
     if (catalogRes.status !== 'fulfilled' || !catalogRes.value.ok) {
@@ -178,7 +187,8 @@ async function handleApiMarket(request, env, ctx) {
       }
     }
 
-    const histories = historyRes.value || {};
+    const histories = historyRes.value?.steam || {};
+    const cashGraph = historyRes.value?.cash || {};
     let historyCount = 0, askCount = 0;
     const prices = {};
     let liveCount = 0;
@@ -229,6 +239,7 @@ async function handleApiMarket(request, env, ctx) {
         if (verified.stAskVerifiedAt) askCount++;
         prices[key] = {
           ...verified,
+          ...(ph ? {} : cashFields(cashGraph[key])),
           s: round2(effSteamUsd),
           s7: round2(st7 || effSteamUsd),
           s30: round2(st30 || effSteamUsd),
@@ -362,7 +373,7 @@ function parseSteamSummaryCount(htmlStr) {
     }
   }
 
-  async function handleSteamVerify(request, ctx) {
+  async function handleSteamVerify(request, ctx, env) {
     const url = new URL(request.url);
     // IMPORTANT: CS2 skin names contain "|" (e.g. "AK-47 | Redline (FT)"), so use repeated ?name= & ?nid= params!
     const multiNames = url.searchParams.getAll('name');
@@ -401,7 +412,7 @@ function parseSteamSummaryCount(htmlStr) {
         // Ignore
       }
 
-    const saved = await readSteamFeed();
+    const {steam:saved} = await readEvidence(env);
     const results = {};
       await Promise.allSettled(
         rawNames.map(async (name) => {
@@ -832,15 +843,23 @@ function parseSteamSummaryCount(htmlStr) {
   }
 
   export default {
+      async scheduled(event,env,ctx) {
+        ctx.waitUntil(collectMarkets(env,parseCsfloatGraph));
+      },
       async fetch(request, env, ctx) {
         const url = new URL(request.url);
 
+        if (url.pathname === '/api/collector' && request.method === 'GET') {
+          const {started,finished,size,steam,cash,stats}=await readCollector(env);
+          return Response.json({started,finished,size,steam:Object.keys(steam||{}).length,
+            cash:Object.keys(cash||{}).length,stats},{headers:{'Cache-Control':'no-store'}});
+        }
         if (url.pathname === '/api/market' && request.method === 'GET') {
           return handleApiMarket(request, env, ctx);
         }
 
         if (url.pathname === '/api/steam-verify' && request.method === 'GET') {
-          return handleSteamVerify(request, ctx);
+          return handleSteamVerify(request, ctx, env);
         }
 
         if (url.pathname === '/api/item-lookup' && request.method === 'GET') {

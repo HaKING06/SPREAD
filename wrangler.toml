@@ -13,3 +13,10 @@ run_worker_first = [
     "/tarayici", "/scanner", "/takip", "/tracker",
     "/akademi", "/academy", "/about", "/hakkinda",
 ]
+
+[[kv_namespaces]]
+binding = "SPREAD_EVIDENCE"
+id = "62fb1e3b5df446c8a0c75775156a72ed"
+
+[triggers]
+crons = ["*/2 * * * *"]
