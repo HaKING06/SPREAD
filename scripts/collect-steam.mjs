@@ -3,8 +3,7 @@ import {steamBuckets,steamRecord} from '../src/steam-history.js';
 import {optimizeMultiItemBasket} from '../public/js/core/basket-optimizer.js';
 import {analyzeCapitalStrategies} from '../public/js/core/math-engine.js';
 
-if (fs.existsSync('steam-retry.txt') && Number(fs.readFileSync('steam-retry.txt','utf8')) > Date.now())
-  throw new Error('Steam cooldown active');
+const cooling = fs.existsSync('steam-retry.txt') && Number(fs.readFileSync('steam-retry.txt','utf8')) > Date.now();
 const fetchJson = async url => {
   const response = await fetch(url,{signal:AbortSignal.timeout(20000)});
   if (!response.ok) throw new Error('Feed HTTP '+response.status);
@@ -19,20 +18,30 @@ const previous = fs.existsSync('steam.json') ? JSON.parse(fs.readFileSync('steam
 for (const [name,row] of Object.entries(previous))
   if (names.has(name) && Date.now()-row.observed < 21600000) rows[name]=row;
 const queue = new Set();
+const shortlist=[];
+if (!market.feeds?.steam || !market.feeds.csfloatLive) throw new Error('Incomplete price feed');
+fs.writeFileSync('market-scan.json',JSON.stringify(market));
 const opts = {marketplace:'CSFLOAT', sellFeePct:2,metricCache:new Map()};
 for (const cap of [900,50,150,500,15,2000,5000,100,300,1000]) {
   for (const style of ['ALL','PATIENT']) {
     const p=optimizeMultiItemBasket(items,opts,cap,{style,requireMulti:true})?.plan;
+    if (p) shortlist.push({cap,style,estimatedCash:p.cashOnlyProfitUsd,
+      entries:p.leg1Lines.map(l=>[l.item.n,l.qty]),exits:p.leg2Lines.map(l=>[l.item.n,l.qty])});
     if (p) for (const line of [...p.leg1Lines,...p.leg2Lines]) queue.add(line.item.n);
     const pair=analyzeCapitalStrategies(items,opts,cap,{style}).bestBenchmark;
     if (pair) {queue.add(pair.leg1.item.n);queue.add(pair.leg2.item.n);}
   }
 }
 // Rotate the wider catalog behind the currently selected budget leaders.
+fs.writeFileSync('screening.json',JSON.stringify({updatedAt:market.updatedAt,
+  scanned:items.length,requiresVerification:true,shortlist},null,2));
+console.log('Scanned',items.length,'items,',shortlist.length,'preliminary plans');
+if (cooling) {console.log('Steam cooldown active');process.exit(0);}
+fs.writeFileSync('steam-retry.txt','0');
 const visited=new Set();
 let requests=0,updated=0;
 const oldest = (a,b) => (rows[a]?.observed||0) - (rows[b]?.observed||0);
-const priority=[...new Set([...[...queue].slice(0,12), ...[...queue].sort(oldest), ...[...names].sort(oldest)])];
+const priority=[...new Set([...[...queue].sort(oldest).slice(0,8), ...[...names].sort(oldest)])];
 for (const name of priority) {
   if (visited.has(name) || Date.now()-(rows[name]?.observed||0)<480000) continue;
   if (requests>=12) break;

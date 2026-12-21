@@ -25,11 +25,18 @@ jobs:
           git show FETCH_HEAD:steam-retry.txt > steam-retry.txt 2>/dev/null || true
       - name: Refresh ranked items and rotate through the catalog
         run: |
-          if [ "$(cat steam-retry.txt || true)" -gt "$(date +%s%3N)" ] 2>/dev/null; then
-            echo "Waiting for Steam cooldown"
-            exit 0
-          fi
           node scripts/collect-steam.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: market-screening
+          path: |
+            market-scan.json
+            screening.json
+          retention-days: 1
+      - name: Publish new history or changed cooldown
+        run: |
+          if git show FETCH_HEAD:steam-retry.txt 2>/dev/null | cmp -s - steam-retry.txt && git show FETCH_HEAD:steam.json | cmp -s - steam.json; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           export GIT_INDEX_FILE="$RUNNER_TEMP/steam.index"
