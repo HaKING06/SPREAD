@@ -1299,17 +1299,26 @@ export function initCalculatorView(app) {
       anchorLeg1Name: advisorFilters.style === 'PATIENT' ? null : ap?.leg1?.item?.n || ''
     };
     const basketOpts = { ...evalOpts, metricCache: new Map() };
-    const basketRes = app.items.length
-      ? optimizeMultiItemBasket(pool, basketOpts, s.capitalUsd, basketFilters) : null;
+    // Widening the universe changes the shortlist. Keep the verified search
+    // as a competing branch so a stronger route is never dropped by pruning.
+    const bestBasket = filters => {
+      const broad = optimizeMultiItemBasket(pool,basketOpts,s.capitalUsd,filters);
+      if (onlyVerified || !verified.length) return broad;
+      const backed = optimizeMultiItemBasket(verified,basketOpts,s.capitalUsd,
+        {...filters,verifiedSearch:true,anchorLeg1Name:null});
+      return backed && (!broad || backed.plan.cashOnlyProfitUsd >= broad.plan.cashOnlyProfitUsd)
+        ? backed : broad;
+    };
+    const basketRes = app.items.length ? bestBasket(basketFilters) : null;
 
     const pl = basketRes?.plan || null;
     lastBasket = pl;
     const planNames = pl ? [...pl.leg1Lines, ...pl.leg2Lines].map(l => l.item.n) : [];
     const singleNames = ap ? [ap.leg1.item.n, ap.leg2.item.n] : [];
     // Compare a longer horizon on the same quotes, without changing the active speed filter.
-    const alternative = splitActive && pl && s.capitalUsd < 1500 && advisorFilters.style === 'ALL'
+    const alternative = splitActive && pl && advisorFilters.style === 'ALL'
       && advisorFilters.minSpeed === 'FAST'
-      ? optimizeMultiItemBasket(pool, basketOpts, s.capitalUsd, {
+      ? bestBasket({
           ...basketFilters, style: 'PATIENT', minSpeed: 'MODERATE', anchorLeg1Name: null
         })?.plan : null;
     const patientOffer = alternative && alternative.cashOnlyProfitUsd > pl.cashOnlyProfitUsd + 0.01 ? alternative : null;
