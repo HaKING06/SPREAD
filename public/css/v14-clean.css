@@ -86,12 +86,45 @@ body {
 }
 
 .header-inner {
-  padding: 9px 20px 0;
+  padding: 8px 20px 0;
 }
 
 .header-row-top {
-  padding-bottom: 8px;
+  padding-bottom: 7px;
   gap: 10px;
+}
+
+/* Keep Nav Tabs + Fee Strip cleanly on ONE sleek row at >=1180px (saves 46px above the fold!) */
+@media (min-width: 1180px) {
+  .header-row-sub {
+    flex-wrap: nowrap;
+    gap: 10px;
+    padding-top: 2px;
+  }
+
+  .main-nav {
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .nav-tab {
+    padding: 8px 10px;
+    font-size: 12.5px;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .fee-strip {
+    flex-wrap: nowrap;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .fee-chip {
+    padding: 3px 7px;
+    font-size: 11px;
+    gap: 4px;
+  }
 }
 
 .brand-domain {
@@ -205,8 +238,12 @@ body {
 }
 
 .metric-cell-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
   font-size: 10.5px;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   text-transform: none;
   font-family: var(--font-sans);
   font-weight: 500;
@@ -395,6 +432,10 @@ body {
   border-radius: 50%;
   background: var(--mint);
   margin-right: 5px;
+}
+
+.v14-dot-live.is-snapshot {
+  background: var(--amber);
 }
 
 /* Master-Detail 2-Column Studio Grid (Left Rail + Right Blueprint) */

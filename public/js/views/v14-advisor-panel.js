@@ -481,7 +481,8 @@ export function createV14AdvisorController(app) {
       showExtraProfiles = true;
     }
 
-    // 1. Quiet Single-Line Telemetry Bar
+    // 1. Quiet Single-Line Telemetry Bar (100% honest Live vs Snapshot indicator)
+    const isLiveFeed = app.market.sourceMode === 'live-edge';
     host.appendChild(
       el(
         'div',
@@ -489,7 +490,14 @@ export function createV14AdvisorController(app) {
         el(
           'div',
           { className: 'v14-status-left' },
-          el('span', null, el('span', { className: 'v14-dot-live' }), tr ? `Canlı · ${formatAgeMinutes(app.market.updatedAt, true)}` : `Live · ${formatAgeMinutes(app.market.updatedAt, false)}`),
+          el(
+            'span',
+            null,
+            el('span', { className: `v14-dot-live ${isLiveFeed ? '' : 'is-snapshot'}` }),
+            isLiveFeed
+              ? (tr ? `Canlı · ${formatAgeMinutes(app.market.updatedAt, true)}` : `Live · ${formatAgeMinutes(app.market.updatedAt, false)}`)
+              : (tr ? `Önbellek · ${formatAgeMinutes(app.market.updatedAt, true)}` : `Snapshot · ${formatAgeMinutes(app.market.updatedAt, false)}`)
+          ),
           el('span', null, `· ${currentSuite.universeSize.toLocaleString(tr ? 'tr-TR' : 'en-US')} ${tr ? 'skin' : 'items'}`),
           el('span', null, `· ${currentSuite.computedMs} ms`)
         ),

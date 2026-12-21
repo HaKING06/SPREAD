@@ -329,7 +329,7 @@ async function handleApiMarket(request, env, ctx) {
       status: 200,
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': `public, max-age=${MARKET_CACHE_TTL}, s-maxage=${MARKET_CACHE_TTL}, stale-while-revalidate=120`,
+        'Cache-Control': `public, max-age=0, must-revalidate, s-maxage=${MARKET_CACHE_TTL}, stale-while-revalidate=120`,
         'X-Spread-Cache': 'MISS',
         'X-Content-Type-Options': 'nosniff'
       }

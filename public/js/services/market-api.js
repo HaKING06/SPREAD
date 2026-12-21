@@ -15,11 +15,11 @@ const VERIFIED_STEAM_FIELDS = [
   'stHistoryVerifiedAt', 'stPeakDay7', 'stHistoryScope', 'stSellOrd', 'stAskLevels', 'stSellCnt', 'stBuyCnt', 'stVerifiedAt', 'stAskVerifiedAt'
 ];
 
-async function fetchJsonSafe(url, timeoutMs = 12000) {
+async function fetchJsonSafe(url, timeoutMs = 12000, fetchOpts = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, { ...fetchOpts, signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } finally {
@@ -184,13 +184,15 @@ export class MarketService {
 
   async syncLive(customItems = [], forceRefresh = false) {
     const generation = ++this.syncGeneration;
+    const minuteBucket = Math.floor(Date.now() / 60000);
+    const marketUrl = `/api/market?v=14${forceRefresh ? '&refresh=1' : ''}&_m=${minuteBucket}`;
     const [marketRes, fxRes] = await Promise.allSettled([
-      fetchJsonSafe(`/api/market?v=14${forceRefresh ? '&refresh=1' : ''}`, 18000),
+      fetchJsonSafe(marketUrl, 25000, { cache: 'no-store' }),
       this.fetchLiveFx()
     ]);
 
     let marketUpdated = false;
-    const fresh = ts => ts > 0 && Date.now() - ts >= -120000 && Date.now() - ts < VERIFY_TTL_MS;
+    const fresh = ts => ts > 0 && Date.now() - ts >= -180000 && Date.now() - ts < VERIFY_TTL_MS * 2;
     const payload = marketRes.status === 'fulfilled' ? marketRes.value : null;
     if (generation === this.syncGeneration && payload?.ok && fresh(Date.parse(payload.updatedAt))
       && payload.prices && Object.keys(payload.prices).length && payload.feeds?.steam) {
