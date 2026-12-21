@@ -263,7 +263,7 @@ export class MarketService {
           params.push(`name=${encodeURIComponent(n)}`);
           params.push(`nid=${Number(refIt?.nid) || 0}`);
         }
-        const res = await fetchJsonSafe(`/api/steam-verify?v=12&mkt=${mkt}&${params.join('&')}`, 9000);
+        const res = await fetchJsonSafe(`/api/steam-verify?v=14&mkt=${mkt}&${params.join('&')}`, 9000, { cache: 'no-store' });
         if (res?.ok && res.items) {
           for (const [k, v] of Object.entries(res.items)) {
             const fetchedAt = Date.parse(res.updatedAt);
@@ -326,7 +326,7 @@ export class MarketService {
             ...(rec.medianUsd > 0 ? { stMed: rec.medianUsd } : {}),
             ...(rec.steamBuyOrderUsd > 0 ? { stBuyOrd: rec.steamBuyOrderUsd } : {}),
             ...(liveAsk > 0
-              ? { stSellOrd: liveAsk, stVerifiedAt: entry.fetchedAt, stAskVerifiedAt: rec.askVerifiedAt || entry.fetchedAt }
+              ? { s: liveAsk, stSellOrd: liveAsk, stVerifiedAt: entry.fetchedAt, stAskVerifiedAt: Math.max(entry.fetchedAt, rec.askVerifiedAt || 0) }
               : {}),
             ...(liveAsk > 0 ? { stAskLevels: rec.askLevels || [], stSellCnt: rec.steamSellCount || 1 } : {}),
             ...(rec.steamBuyCount > 0 ? { stBuyCnt: rec.steamBuyCount } : {})

@@ -755,6 +755,7 @@ class SpreadApp {
         const res = await this.market.syncLive(this.customItems, true);
         this.items = res.items;
         this.rebuildItemIndex();
+        if (res.marketUpdated) this.syncDeskPricesFromMarket();
         this.renderAll();
         if (res.marketUpdated) {
           this.toast(
@@ -812,6 +813,67 @@ class SpreadApp {
         }
       }
     });
+  }
+
+  syncDeskPricesFromMarket() {
+    const s = this.settings;
+    if (!this.items.length) return;
+    const evalOpts = {
+      marketplace: s.marketplace,
+      buyFeePct: s.buyFeePct,
+      sellFeePct: s.sellFeePct,
+      withdrawFeePct: s.withdrawFeePct,
+      steamFeeMode: s.steamFeeMode,
+      steamCustomFeePct: s.steamCustomFeePct,
+      useBuyOrderForLeg2: s.useBuyOrderForLeg2,
+      conservativeSteamPrice: s.conservativeSteamPrice
+    };
+    let changed = false;
+    const l1Item = this.findItemByName(s.leg1?.name);
+    if (l1Item) {
+      const m1 = evaluateItemMetrics(l1Item, evalOpts);
+      if (m1.marketBuyUsd > 0 && m1.steamSellUsd > 0) {
+        if (Math.abs(s.leg1.marketUsd - m1.marketBuyUsd) >= 0.01 || Math.abs(s.leg1.steamUsd - m1.steamSellUsd) >= 0.01) {
+          s.leg1.marketUsd = Math.round(m1.marketBuyUsd * 100) / 100;
+          s.leg1.steamUsd = Math.round(m1.steamSellUsd * 100) / 100;
+          changed = true;
+        }
+      }
+    }
+    const l2Item = this.findItemByName(s.leg2?.name);
+    if (l2Item) {
+      const m2 = evaluateItemMetrics(l2Item, evalOpts);
+      if (m2.steamUsd > 0 && m2.marketSellUsd > 0) {
+        if (Math.abs(s.leg2.steamUsd - m2.steamUsd) >= 0.01 || Math.abs(s.leg2.marketUsd - m2.marketSellUsd) >= 0.01) {
+          s.leg2.steamUsd = Math.round(m2.steamUsd * 100) / 100;
+          s.leg2.marketUsd = Math.round(m2.marketSellUsd * 100) / 100;
+          changed = true;
+        }
+      }
+    }
+    if (s.activeBasket?.leg1?.length && s.activeBasket?.leg2?.length) {
+      for (const row of s.activeBasket.leg1) {
+        const it = this.findItemByName(row.name);
+        if (!it) continue;
+        const m = evaluateItemMetrics(it, evalOpts);
+        if (m.marketBuyUsd > 0 && m.steamSellUsd > 0) {
+          row.marketUsd = Math.round(m.marketBuyUsd * 100) / 100;
+          row.steamUsd = Math.round(m.steamSellUsd * 100) / 100;
+          changed = true;
+        }
+      }
+      for (const row of s.activeBasket.leg2) {
+        const it = this.findItemByName(row.name);
+        if (!it) continue;
+        const m = evaluateItemMetrics(it, evalOpts);
+        if (m.steamUsd > 0 && m.marketSellUsd > 0) {
+          row.steamUsd = Math.round(m.steamUsd * 100) / 100;
+          row.marketUsd = Math.round(m.marketSellUsd * 100) / 100;
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.saveSettings();
   }
 
   hydrateDefaultPairIfEmpty() {
@@ -935,15 +997,23 @@ class SpreadApp {
       console.error('[SPREAD] Initial render error:', err);
     }
 
-    // 2. Non-blocking live API upgrade (/api/market + /api/fx)
-    this.market
-      .syncLive(this.customItems, false)
+    // 2. Non-blocking live API upgrade (/api/market + /api/fx) with 1 automatic retry on transient network hiccup
+    const runInitialLiveSync = async () => {
+      let res = await this.market.syncLive(this.customItems, false);
+      if (!res.marketUpdated) {
+        await new Promise((r) => setTimeout(r, 2000));
+        res = await this.market.syncLive(this.customItems, true);
+      }
+      return res;
+    };
+    runInitialLiveSync()
       .then((res) => {
         this.market.initialSyncPending = false;
         if (res.marketUpdated || res.fxRates) {
           this.items = res.items;
           this.rebuildItemIndex();
           this.hydrateDefaultPairIfEmpty();
+          if (!sharedSetup && res.marketUpdated) this.syncDeskPricesFromMarket();
           this.renderAll();
         }
       })

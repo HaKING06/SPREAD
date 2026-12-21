@@ -534,7 +534,9 @@ export function evaluateItemMetrics(item, opts) {
   // can cap the proceeds but cannot make an exit cheaper to buy today.
   const now = Date.now();
   const currentAsk = hasCurrentSteamAsk(item, now) ? positive(item.stSellOrd) : 0;
-  const steamUsd = currentAsk || steamRaw;
+  const waxSteam = positive(item.waxSteam);
+  const waxBuyGuard = !currentAsk && waxSteam > 0 && steamRaw > 0 && waxSteam <= steamRaw * 1.35 ? waxSteam : 0;
+  const steamUsd = currentAsk || Math.max(steamRaw, waxBuyGuard);
   const steamAskUsd = steamUsd;
   const freshHistory = hasCurrentSteamHistory(item, now);
   const stReal = freshHistory ? positive(item.stReal) : 0;

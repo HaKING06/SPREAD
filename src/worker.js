@@ -16,7 +16,7 @@ import { runV14StrategySuite } from '../public/js/core/strategy-profiles.js';
  */
 
 const MARKET_CACHE_TTL = 60;
-const STEAM_CACHE_TTL = 900;  // 15 minutes
+const STEAM_CACHE_TTL = 180;  // 3 minutes for live active Steam listing freshness
 const FX_CACHE_TTL = 3600;    // 1 hour
 
 const UPSTREAM = {
@@ -525,10 +525,9 @@ function parseSteamSummaryCount(htmlStr) {
           const nid = nidMap.get(name) || 0;
           const fallback = saved[name];
           const cached = steamFields(fallback);
-          const complete = cached.stHist && cached.stSellOrd;
-          // V14: Removed dead Steam itemordershistogram endpoint (retired HTTP 404 by Valve -> saves 33% Steam quota!).
-          // Orderbook ask levels & bid floor are extracted directly from the listings HTML page.
-          const stPoTask = steamPaused || complete ? Promise.resolve(null) : fetchJsonWithTimeout(
+          const askFresh3m = Boolean(cached.stSellOrd && cached.stAskVerifiedAt && Date.now() - cached.stAskVerifiedAt < 180000);
+          // Always refresh live Steam active lowest listing (priceoverview) unless verified <3m ago!
+          const stPoTask = steamPaused || askFresh3m ? Promise.resolve(null) : fetchJsonWithTimeout(
             `https://steamcommunity.com/market/priceoverview/?appid=730&currency=1&market_hash_name=${enc}`,
             4500
           );
@@ -560,7 +559,11 @@ function parseSteamSummaryCount(htmlStr) {
             const medUsd = round2(parseSteamNumber(stRes.value.median_price));
             const lowUsd = round2(parseSteamNumber(stRes.value.lowest_price));
             if (medUsd > 0) entry.medianUsd = medUsd;
-            if (lowUsd > 0) entry.lowestUsd = lowUsd;
+            if (lowUsd > 0) {
+              entry.lowestUsd = lowUsd;
+              entry.steamSellOrderUsd = lowUsd;
+              entry.askVerifiedAt = Date.now();
+            }
             if (hasExplicitVol) {
               entry.sold24hChecked = true;
               entry.volume24h = Math.round(parseSteamNumber(rawVol));
@@ -587,12 +590,19 @@ function parseSteamSummaryCount(htmlStr) {
             entry.steamPageStatus = salesRes.status === 'rejected'
               ? (/^HTTP [0-9]{3}$/.test(salesRes.reason?.message) ? salesRes.reason.message : 'unavailable')
               : cached.stHist ? 'collected' : page?.history ? 'exact' : 'no-exact-usd';
-            if (page?.ask || (!entry.steamSellOrderUsd && !entry.lowestUsd && cached.stSellOrd)) {
+            if (page?.ask) {
               entry.live = true;
-              entry.steamSellOrderUsd = page?.ask || cached.stSellOrd;
-              entry.askVerifiedAt = page?.ask ? page.observed : cached.stAskVerifiedAt;
-              entry.askLevels = page?.ask ? page.levels : cached.stAskLevels;
-              entry.steamSellCount = page?.ask ? page.levels[0]?.[1] || 1 : cached.stSellCnt;
+              // Prefer real-time priceoverview lowest_price if fresher/lower, else listings page ask
+              entry.steamSellOrderUsd = entry.lowestUsd > 0 ? Math.min(entry.lowestUsd, page.ask) : page.ask;
+              entry.askVerifiedAt = page.observed || Date.now();
+              entry.askLevels = page.levels;
+              entry.steamSellCount = page.levels[0]?.[1] || 1;
+            } else if (!entry.steamSellOrderUsd && !entry.lowestUsd && cached.stSellOrd) {
+              entry.live = true;
+              entry.steamSellOrderUsd = cached.stSellOrd;
+              entry.askVerifiedAt = cached.stAskVerifiedAt;
+              entry.askLevels = cached.stAskLevels;
+              entry.steamSellCount = cached.stSellCnt;
             }
             if (parsedHist) {
               entry.live = true;
@@ -639,7 +649,7 @@ function parseSteamSummaryCount(htmlStr) {
           status: 200,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': `public, max-age=${historyTtl}, s-maxage=${historyTtl}`,
+            'Cache-Control': `public, max-age=0, must-revalidate, s-maxage=${historyTtl}`,
             'X-Content-Type-Options': 'nosniff'
           }
         }

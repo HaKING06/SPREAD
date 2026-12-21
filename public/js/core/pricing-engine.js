@@ -254,8 +254,9 @@ export function estimateSteamPricing(item, opts = {}, now = Date.now()) {
     (pos(item.st30) > 0 || pos(item.st7) > 0 || pos(item.stReal) > 0)
   );
 
-  const liveAsk = hasUsableAsk ? askVal : 0;
-  const activeAsk = liveAsk || sRaw || s7 || s30;
+  const liveAsk = hasLiveAsk ? askVal : 0;
+  const usableAsk = hasUsableAsk ? askVal : 0;
+  const activeAsk = liveAsk || usableAsk || sRaw || s7 || s30;
   const steamBid = hasUsableAsk ? (pos(item?.stBuyOrd) || pos(item?.stRecentBid)) : (pos(item?.stBuyOrd) || pos(item?.stRecentBid));
 
   const st7 = hasExactHist ? pos(item.st7) : 0;
@@ -341,20 +342,21 @@ export function estimateSteamPricing(item, opts = {}, now = Date.now()) {
           s30 > 0 ? s30 * 1.12 : Infinity
         )
       : (sRaw || s7 || s30);
-    // Cross-validate against Waxpeer steam_price if available and significantly lower
+    // Cross-validate against real-time Waxpeer steam_price if available and noticeably lower
     let base = Number.isFinite(refCap) ? refCap : activeAsk;
-    if (waxSteam > 0 && base > 0 && waxSteam < base * 0.88) {
-      // Waxpeer reports a notably lower Steam price -> pull toward consensus
-      base = base * 0.55 + waxSteam * 0.45;
+    if (waxSteam > 0 && base > 0 && waxSteam < base * 0.94) {
+      // Live Waxpeer reports a lower current Steam price than 5h-old CSGOTrader -> pull toward consensus
+      base = base * 0.4 + waxSteam * 0.6;
       source = 'REFERENCE_DIVERGENT';
-      uncertaintyPct = 14;
-    } else if (waxSteam > 0 && base > 0 && Math.abs(waxSteam / base - 1) <= 0.10) {
+      uncertaintyPct = 13;
+    } else if (waxSteam > 0 && base > 0 && Math.abs(waxSteam / base - 1) <= 0.08) {
       source = 'REFERENCE_CORROBORATED';
       uncertaintyPct = 6.5;
     } else {
       uncertaintyPct = 10.5;
     }
     if (liveAsk > 0) base = Math.min(base, liveAsk);
+    else if (usableAsk > 0) base = Math.min(base, usableAsk);
     realisticUsd = round2(Math.max(0, base));
     instantUsd = round2(steamBid > 0 ? Math.min(steamBid, realisticUsd) : realisticUsd * 0.87);
     fastUsd = round2(realisticUsd * 0.98);
@@ -362,8 +364,15 @@ export function estimateSteamPricing(item, opts = {}, now = Date.now()) {
     optimisticUsd = round2(Math.max(patientUsd, activeAsk || patientUsd));
   }
 
-  // Acquisition price when BUYING on Steam (Leg 2): must use active ask (never an outdated cheaper sale!)
-  const buyOnSteamUsd = round2(liveAsk > 0 ? liveAsk : Math.max(sRaw, realisticUsd));
+  // Acquisition price when BUYING on Steam (Leg 2):
+  // - If true LIVE active Steam listing (<20m) is verified, use it directly!
+  // - Otherwise NEVER let a 3-6h stale stRecentAsk or 5h-old CSGOTrader quote undercut live waxSteam / sRaw!
+  const waxBuyGuard = waxSteam > 0 && sRaw > 0 && waxSteam <= sRaw * 1.35 ? waxSteam : 0;
+  const buyOnSteamUsd = round2(
+    liveAsk > 0
+      ? liveAsk
+      : Math.max(sRaw, waxBuyGuard, usableAsk, realisticUsd)
+  );
   const askOverRealisticPct = realisticUsd > 0 && activeAsk > realisticUsd
     ? Math.round(((activeAsk / realisticUsd) - 1) * 1000) / 10
     : 0;

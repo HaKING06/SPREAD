@@ -140,6 +140,10 @@ export function analyzeMarketQuality(item, steamPrice, cashPrice, opts = {}) {
     manipRisk += 14;
     flags.push({ code: 'OVER_BUFF163', severity: 'med', detail: `+${((cfAsk / buffAsk - 1) * 100).toFixed(1)}% over Buff163` });
   }
+  if (mkt === 'CSFLOAT' && buffAsk > 0 && cfAsk > 0 && cfAsk / buffAsk < 0.74 && q <= 35) {
+    manipRisk += 30;
+    flags.push({ code: 'GHOST_FLOOR_ASK', severity: 'high', detail: `CSFloat ${((1 - cfAsk / buffAsk) * 100).toFixed(0)}% below Buff163` });
+  }
   if (!stHist && waxSteam > 0 && sRaw > 0 && sRaw / waxSteam > 1.22) {
     manipRisk += 22;
     flags.push({ code: 'STEAM_WAX_DIVERGENCE', severity: 'high', detail: `Steam +${((sRaw / waxSteam - 1) * 100).toFixed(1)}% vs Waxpeer` });

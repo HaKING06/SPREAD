@@ -62,6 +62,8 @@ export function createV14AdvisorController(app) {
   let uploadedCatalogKey = '';
   let reqSeq = 0;
   let lastComputeKey = '';
+  let lastOptsRef = null;
+  let lastFiltersRef = null;
   let currentSuite = null;
   let currentRoutes = null;
   let activeProfileId = 'SPREAD_AI';
@@ -70,6 +72,88 @@ export function createV14AdvisorController(app) {
   let analyticsOpen = false;
   let backtestCache = null;
   let backtestFetchedAt = 0;
+  let verifyingActiveAsks = false;
+  let hydratePassCount = 0;
+  let hydratePassKey = '';
+  const askVerifyAttempts = new Map();
+
+  async function hydrateActivePlanListings(suite) {
+    if (typeof Worker === 'undefined' || !suite || !app.items?.length) return;
+    const mkt = app.settings.marketplace || 'CSFLOAT';
+    const now = Date.now();
+    const passKey = `${app.market.updatedAt}:${app.settings.capitalUsd}:${mkt}:${activeProfileId}`;
+    if (passKey !== hydratePassKey) {
+      hydratePassKey = passKey;
+      hydratePassCount = 0;
+    }
+    if (hydratePassCount >= 2) return;
+
+    const targetPlans = [
+      suite.recommended,
+      suite.profiles?.find((pr) => pr.id === activeProfileId)?.plan
+    ].filter(Boolean);
+
+    const candidateNames = [];
+    const seen = new Set();
+    for (const pl of targetPlans) {
+      for (const l of [...(pl.leg2Lines || []), ...(pl.leg1Lines || [])]) {
+        const n = l?.item?.n;
+        if (!n || seen.has(n)) continue;
+        seen.add(n);
+        const liveIt = app.findItemByName(n);
+        const hasFreshAsk = liveIt?.stAskVerifiedAt && now - liveIt.stAskVerifiedAt < 10 * 60000;
+        const lastTry = askVerifyAttempts.get(`${mkt}:${n}`) || 0;
+        if (!hasFreshAsk && now - lastTry >= 10 * 60000) {
+          candidateNames.push(n);
+        }
+      }
+    }
+    if (!candidateNames.length) return;
+
+    const toFetch = candidateNames.slice(0, 12);
+    const beforeAsk = new Map();
+    for (const n of toFetch) {
+      askVerifyAttempts.set(`${mkt}:${n}`, now);
+      const it = app.findItemByName(n);
+      beforeAsk.set(n, Number(it?.stSellOrd || it?.stRecentAsk || it?.s) || 0);
+    }
+
+    verifyingActiveAsks = true;
+    renderStudio();
+
+    let shifted = false;
+    let updatedAny = false;
+    const itemsRef = app.items;
+    try {
+      for (let i = 0; i < toFetch.length; i += 6) {
+        if (app.items !== itemsRef || app.settings.marketplace !== mkt) return;
+        const batch = toFetch.slice(i, i + 6);
+        const res = await app.market.verifySteamLive(batch, itemsRef, mkt);
+        for (const n of batch) {
+          const rec = res?.[n];
+          const newAsk = Number(rec?.steamSellOrderUsd || rec?.lowestUsd) || 0;
+          if (newAsk > 0) {
+            updatedAny = true;
+            const prev = beforeAsk.get(n) || 0;
+            if (prev > 0 && (Math.abs(newAsk - prev) >= 0.02 && Math.abs(newAsk - prev) / prev >= 0.015)) {
+              shifted = true;
+            }
+          }
+        }
+      }
+    } finally {
+      verifyingActiveAsks = false;
+    }
+
+    if (app.items !== itemsRef || app.settings.marketplace !== mkt) return;
+    if (shifted && lastOptsRef) {
+      hydratePassCount++;
+      app.market.syncGeneration = (app.market.syncGeneration || 0) + 1;
+      refresh(lastOptsRef, lastFiltersRef || {});
+    } else if (updatedAny) {
+      renderStudio();
+    }
+  }
 
   function fetchBacktestOnce() {
     if (Date.now() - backtestFetchedAt < 5 * 60000) return;
@@ -99,6 +183,7 @@ export function createV14AdvisorController(app) {
           currentRoutes = data.routes || [];
           syncDockBadges();
           renderStudio();
+          hydrateActivePlanListings(data.suite);
         } else if (data.type === 'v14_error') {
           renderError(data.error);
         }
@@ -200,6 +285,8 @@ export function createV14AdvisorController(app) {
 
   function renderCleanItemRow(line, isLeg1, mkt, tr) {
     const it = line.item;
+    const liveIt = app.findItemByName(it.n) || it;
+    const liveAskVerified = Boolean(liveIt?.stAskVerifiedAt && Date.now() - liveIt.stAskVerifiedAt < 15 * 60000);
     const pctTxt = isLeg1
       ? fmtPct(line.m.leg1ProfitPct, true)
       : `${fmtPct(line.m.leg2LossPct, false)} ${tr ? 'kayıp' : 'loss'}`;
@@ -226,7 +313,10 @@ export function createV14AdvisorController(app) {
               ? `${money(line.unitBuyUsd)} → Steam ${money(line.unitSteamUsd)}`
               : `Steam ${money(line.unitSteamUsd)} → ${mkt.shortName} ${money(line.unitSellUsd)}`
           ),
-          el('span', { className: isLeg1 ? 'txt-mint' : line.m.leg2LossPct <= 10 ? 'txt-mint' : 'txt-muted' }, pctTxt)
+          el('span', { className: isLeg1 ? 'txt-mint' : line.m.leg2LossPct <= 10 ? 'txt-mint' : 'txt-muted' }, pctTxt),
+          liveAskVerified
+            ? el('span', { className: 'v14-live-ask-tag', title: tr ? 'Steam en düşük aktif ilan anlık doğrulandı' : 'Live Steam lowest active listing verified' }, tr ? '✓ Aktif İlan' : '✓ Live Ask')
+            : null
         )
       ),
       el(
@@ -539,6 +629,7 @@ export function createV14AdvisorController(app) {
               activeProfileId = entry.id;
               syncDockBadges();
               renderStudio();
+              hydrateActivePlanListings(currentSuite);
             }
           },
           el(
@@ -646,7 +737,10 @@ export function createV14AdvisorController(app) {
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '5px' } },
             el('h4', { className: 'v14-bp-heading' }, tr ? selectedEntry.tagTr : selectedEntry.tagEn),
-            el('span', { className: `v14-verify-inline ${vInfo.cls}` }, vInfo.text)
+            el('span', { className: `v14-verify-inline ${vInfo.cls}` }, vInfo.text),
+            verifyingActiveAsks
+              ? el('span', { className: 'v14-verify-inline is-info' }, tr ? '⟳ Aktif Steam ilanları doğrulanıyor…' : '⟳ Verifying live Steam asks…')
+              : null
           ),
           el('p', { className: 'v14-bp-subtitle' }, tr ? selectedEntry.titleTr : selectedEntry.titleEn),
           deltaVsAi !== null
@@ -871,6 +965,8 @@ export function createV14AdvisorController(app) {
     }
 
     lastComputeKey = computeKey;
+    lastOptsRef = opts;
+    lastFiltersRef = normFilters;
     reqSeq++;
     const w = ensureWorker();
 
