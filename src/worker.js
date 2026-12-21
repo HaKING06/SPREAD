@@ -276,6 +276,9 @@ async function handleApiMarket(request, env, ctx) {
       mode: 'live-edge',
       updatedAt: new Date().toISOString(),
       sourceTimes,
+      ...(!volumeCount && { volumeStatus: spRes.status === 'fulfilled' ? 'empty'
+        : /^(HTTP [0-9]{3}|Stale feed|Unexpected sales history format)$/.test(spRes.reason?.message)
+          ? spRes.reason.message : spRes.reason instanceof SyntaxError ? 'decode' : 'unavailable' }),
       feeds: {
         csfloatLive: cfLiveMap.size > 0,
         csfloatOrders: cfOrderCount > 0,
@@ -682,8 +685,7 @@ function parseSteamSummaryCount(htmlStr) {
           const steamUsd = st24 > 0 ? st24 : st7 > 0 ? st7 : st30;
           const baseYpPrice = Number(ypNode?.starting_at?.price ?? ypNode) || 0;
           const baseBPrice = Number(bObj?.starting_at?.price) || 0;
-          const isEstSteam = steamUsd <= 0;
-          const sharedEffSteam = steamUsd > 0 ? steamUsd : round2(Math.min(1850, Math.max(baseCfPrice, baseYpPrice, baseBPrice) * 1.25));
+          const sharedEffSteam = steamUsd;
 
           const doppAsks = cfOrd?.starting_at?.doppler;
           if (doppAsks && typeof doppAsks === 'object' && Object.keys(doppAsks).length > 0) {
@@ -716,13 +718,13 @@ function parseSteamSummaryCount(htmlStr) {
                 s7: round2(st7 || sharedEffSteam),
                 s30: round2(st30 || sharedEffSteam),
                 s90: round2(st90 || sharedEffSteam),
-                steamWindowDays: st24 ? 1 : st7 ? 7 : 30,
-          cfQuoteSource: cfQty ? 'csfloat' : cfPrice ? 'reference' : 'none',
-          ypQuoteSource: ypPrice ? 'reference' : 'none',
-          volumeSource: volume ? (skinport.has(key) ? 'skinport' : 'snapshot') : 'none',
+                steamWindowDays: st24 ? 1 : st7 ? 7 : st30 ? 30 : null,
+                cfQuoteSource: phCf ? 'reference' : 'none',
+                ypQuoteSource: phYp ? 'reference' : 'none',
+                volumeSource: 'none',
                 cf: round2(phCf),
                 cfo: round2(Number(cfOrd?.highest_order?.doppler?.[ph]) || 0),
-                q: cfInfo?.q > 0 ? Math.max(1, Math.round(cfInfo.q * (isGem ? 0.04 : 0.22))) : 0,
+                q: 0,
                 yp: round2(phYp),
                 ypo: round2(Number(ypNode?.highest_order?.doppler?.[ph]) || 0),
                 b: round2(phBf),
@@ -756,10 +758,10 @@ function parseSteamSummaryCount(htmlStr) {
             s7: round2(st7 || sharedEffSteam),
             s30: round2(st30 || sharedEffSteam),
             s90: round2(st90 || sharedEffSteam),
-            steamWindowDays: st24 ? 1 : st7 ? 7 : 30,
-          cfQuoteSource: cfQty ? 'csfloat' : cfPrice ? 'reference' : 'none',
-          ypQuoteSource: ypPrice ? 'reference' : 'none',
-          volumeSource: volume ? (skinport.has(key) ? 'skinport' : 'snapshot') : 'none',
+            steamWindowDays: st24 ? 1 : st7 ? 7 : st30 ? 30 : null,
+            cfQuoteSource: cfInfo?.q ? 'csfloat' : baseCfPrice ? 'reference' : 'none',
+            ypQuoteSource: baseYpPrice ? 'reference' : 'none',
+            volumeSource: 'none',
             cf: round2(baseCfPrice),
             cfo: round2(Number(cfOrd?.highest_order?.price) || 0),
             q: cfInfo?.q || 0,
