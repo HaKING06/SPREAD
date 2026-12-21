@@ -219,3 +219,7 @@ npx wrangler deploy
 SPREAD is an analytical calculator and personal trade-cycle tracker — not financial or investment advice. CS2 market prices fluctuate in real time. Not affiliated with Valve Corporation, Steam, Counter-Strike 2, CSFloat, Youpin898, or Buff163.
 
 Released under the [MIT License](LICENSE).
+
+### Steam evidence refresh
+
+Run `node scripts/publish-steam.mjs` from the checkout with Node 22+ and Git push access to the dedicated `steam-data` branch. Only the generated sales history and listing file is published. The desktop task **SPREAD Steam Market Refresh** runs every ten minutes while the owner's session is available. It backs off on HTTP 403/429. The Worker accepts listing evidence for 15 minutes and historical observations for six hours. If the collector is offline, the verified pool may shrink to zero. The optional broader search includes estimates.

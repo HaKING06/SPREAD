@@ -117,7 +117,7 @@ async function handleApiMarket(request, env, ctx) {
   const url = new URL(request.url);
   const forceRefresh = url.searchParams.get('refresh') === '1';
   const cache = ctx.cache || caches.default;
-  const cacheKey = new Request(url.origin + '/api/market?v=9', { method: 'GET' });
+  const cacheKey = new Request(url.origin + '/api/market?v=10', { method: 'GET' });
 
   if (!forceRefresh) {
     try {
@@ -390,7 +390,7 @@ function parseSteamSummaryCount(htmlStr) {
     const mkt = (url.searchParams.get('mkt') || 'CSFLOAT').toUpperCase() === 'YOUPIN' ? 'YOUPIN' : 'CSFLOAT';
     const cache = ctx.cache || caches.default;
     const cacheSig = rawNames.map((n) => `${n}:${nidMap.get(n) || 0}`).join(';;');
-      const cacheKey = new Request(url.origin + `/api/steam-verify?v=11&mkt=${mkt}&k=` + encodeURIComponent(cacheSig), {
+      const cacheKey = new Request(url.origin + `/api/steam-verify?v=12&mkt=${mkt}&k=` + encodeURIComponent(cacheSig), {
         method: 'GET'
       });
 
@@ -401,25 +401,28 @@ function parseSteamSummaryCount(htmlStr) {
         // Ignore
       }
 
-    const saved = readSteamFeed();
+    const saved = await readSteamFeed();
     const results = {};
       await Promise.allSettled(
         rawNames.map(async (name) => {
           const baseQueryName = stripPhaseSuffix(name);
           const enc = encodeURIComponent(baseQueryName);
           const nid = nidMap.get(name) || 0;
-          const stPoTask = fetchJsonWithTimeout(
+          const fallback = saved[name];
+          const cached = steamFields(fallback);
+          const complete = cached.stHist && cached.stSellOrd;
+          const stPoTask = complete ? Promise.resolve(null) : fetchJsonWithTimeout(
             `https://steamcommunity.com/market/priceoverview/?appid=730&currency=1&market_hash_name=${enc}`,
             4500
           );
           const stHistTask =
-            nid > 0
+            !complete && nid > 0
               ? fetchJsonWithTimeout(
                 `https://steamcommunity.com/market/itemordershistogram?country=US&language=english&currency=1&item_nameid=${nid}&two_factor=0`,
                 4500
               )
               : Promise.resolve(null);
-          const stSalesTask = fetchTextWithTimeout(`https://steamcommunity.com/market/listings/730/${enc}`, 7000);
+          const stSalesTask = cached.stHist ? Promise.resolve(null) : fetchTextWithTimeout(`https://steamcommunity.com/market/listings/730/${enc}`, 7000);
           const cfTask =
             mkt === 'CSFLOAT' && baseQueryName === name
               ? fetchJsonWithTimeout(`https://csfloat.com/api/v1/history/${enc}/graph`, 5000)
@@ -468,17 +471,16 @@ function parseSteamSummaryCount(htmlStr) {
             entry.live = true;
           }
           if (baseQueryName === name) {
-            const page = salesRes.status === 'fulfilled' ? steamRecord(salesRes.value,name) : null;
-            const fallback = (await saved)[name];
-            const cached = steamFields(fallback);
+            const page = salesRes.status === 'fulfilled' && salesRes.value ? steamRecord(salesRes.value,name) : null;
             const parsedHist = page?.history || (cached.stHist ? fallback.history : null);
             entry.steamPageStatus = salesRes.status === 'rejected'
               ? (/^HTTP [0-9]{3}$/.test(salesRes.reason?.message) ? salesRes.reason.message : 'unavailable')
-              : page?.history ? 'exact' : 'no-exact-usd';
+              : cached.stHist ? 'collected' : page?.history ? 'exact' : 'no-exact-usd';
             if (page?.ask || (!entry.steamSellOrderUsd && !entry.lowestUsd && cached.stSellOrd)) {
               entry.live = true;
               entry.steamSellOrderUsd = page?.ask || cached.stSellOrd;
               entry.askVerifiedAt = page?.ask ? page.observed : cached.stAskVerifiedAt;
+              entry.askLevels = page?.ask ? page.levels : cached.stAskLevels;
               entry.steamSellCount = page?.ask ? page.levels[0]?.[1] || 1 : cached.stSellCnt;
             }
             if (parsedHist) {

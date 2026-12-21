@@ -10,7 +10,7 @@ const VERIFY_RETRY_MS = 60 * 1000;
 const VERIFIED_STEAM_FIELDS = [
   'st24', 'st24Checked', 'st24VerifiedAt', 'stHist', 'st7', 'st30', 'stLast', 'stLastH',
   'stAvg7', 'stAvg30', 'stPeakDay30', 'stMedian30', 'stReal', 'stSales', 'stMed', 'stBuyOrd',
-  'stHistoryVerifiedAt', 'stPeakDay7', 'stHistoryScope', 'stSellOrd', 'stSellCnt', 'stBuyCnt', 'stVerifiedAt', 'stAskVerifiedAt'
+  'stHistoryVerifiedAt', 'stPeakDay7', 'stHistoryScope', 'stSellOrd', 'stAskLevels', 'stSellCnt', 'stBuyCnt', 'stVerifiedAt', 'stAskVerifiedAt'
 ];
 
 async function fetchJsonSafe(url, timeoutMs = 12000) {
@@ -115,6 +115,7 @@ function mergeCatalogAndPrices(catalogItems, priceMap, customItems = []) {
       stSales: Array.isArray(p.stSales) ? p.stSales : [],
       stMed: Number(p.stMed) || 0,
       stBuyOrd: Number(p.stBuyOrd) || 0,
+      stAskLevels: p.stAskLevels || [],
       stSellOrd: Number(p.stSellOrd) || 0,
       stSellCnt: Number(p.stSellCnt) || 0,
       stBuyCnt: Number(p.stBuyCnt) || 0,
@@ -159,7 +160,7 @@ export class MarketService {
   async syncLive(customItems = [], forceRefresh = false) {
     const generation = ++this.syncGeneration;
     const [marketRes, fxRes] = await Promise.allSettled([
-      fetchJsonSafe(`/api/market?v=9${forceRefresh ? '&refresh=1' : ''}`, 18000),
+      fetchJsonSafe(`/api/market?v=10${forceRefresh ? '&refresh=1' : ''}`, 18000),
       this.fetchLiveFx()
     ]);
 
@@ -179,7 +180,7 @@ export class MarketService {
           for (const field of VERIFIED_STEAM_FIELDS) if (prev[field] != null) next[field] = prev[field];
         }
         if (fresh(prev?.stAskVerifiedAt) && prev.stAskVerifiedAt > (val.stAskVerifiedAt || 0)) {
-          for (const field of ['stAskVerifiedAt','stSellOrd','stSellCnt']) next[field] = prev[field];
+          for (const field of ['stAskVerifiedAt','stSellOrd','stAskLevels','stSellCnt']) next[field] = prev[field];
         }
         if (fresh(prev?.cfVerifiedAt)) {
           for (const field of ['cf24','cf7','cf30','cfPeakDay7','cfPeakDay30','cfAvg7','cfVerifiedAt']) next[field] = prev[field];
@@ -232,7 +233,7 @@ export class MarketService {
           params.push(`name=${encodeURIComponent(n)}`);
           params.push(`nid=${Number(refIt?.nid) || 0}`);
         }
-        const res = await fetchJsonSafe(`/api/steam-verify?v=11&mkt=${mkt}&${params.join('&')}`, 9000);
+        const res = await fetchJsonSafe(`/api/steam-verify?v=12&mkt=${mkt}&${params.join('&')}`, 9000);
         if (res?.ok && res.items) {
           for (const [k, v] of Object.entries(res.items)) {
             const fetchedAt = Date.parse(res.updatedAt);
@@ -297,7 +298,7 @@ export class MarketService {
             ...(liveAsk > 0
               ? { stSellOrd: liveAsk, stVerifiedAt: entry.fetchedAt, stAskVerifiedAt: rec.askVerifiedAt || entry.fetchedAt }
               : {}),
-            ...(liveAsk > 0 ? { stSellCnt: rec.steamSellCount || 1 } : {}),
+            ...(liveAsk > 0 ? { stAskLevels: rec.askLevels || [], stSellCnt: rec.steamSellCount || 1 } : {}),
             ...(rec.steamBuyCount > 0 ? { stBuyCnt: rec.steamBuyCount } : {})
           };
           // Never let cached realistic clearing price exceed a newly-dropped live Steam lowest ask!

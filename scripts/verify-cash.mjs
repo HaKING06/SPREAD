@@ -157,3 +157,12 @@ assert.equal(steamFields(record,stamp+900001).stSellOrd,undefined);
 assert.equal(steamFields(record,stamp+21600001).stHist,undefined);
 assert.equal(steamRecord(htmlFixture,'Test FN',stamp).levels[0][1],2);
 assert.equal(steamRecord(htmlFixture,'Test MW',stamp),null);
+
+import {depthExit} from '../public/js/core/basket-optimizer.js';
+const depthOffer={item:{stSellOrd:94.95,stSellCnt:1,stAskVerifiedAt:Date.now(),stAskLevels:[[9495,1],[9623,1],[10431,1]]},
+  m:{netSell:85,steamUsd:94.95},capacity:{qty:7}};
+const depthResult=depthExit(depthOffer,16);
+assert.equal(depthResult.item.stSellCnt,2);
+assert.equal(depthResult.m.steamUsd,95.59);
+assert.equal(depthOffer.item.stSellCnt,1);
+assert.equal(depthExit({...depthOffer,capacity:{qty:1}},16).item.stSellCnt,1);

@@ -532,6 +532,29 @@ function solveLeg1TopForCount(cands, cap, k, opts, effectiveMaxQ1, topN = 3, req
  *   - Parallel Queue Clearing Time (keeps max(fillDays) minimized across all books!)
  *   - Concentration Guard (avoids dumping 95% into 1 skin when splitting across 2-4 skins)
  */
+// Charge the rounded-up average across visible orders. Smaller fills can
+// only cost less. Never extrapolate beyond the last captured price level.
+export function depthExit(candidate, maxLoss) {
+  const {item,m,capacity} = candidate;
+  if (!hasCurrentSteamAsk(item) || !Array.isArray(item.stAskLevels) || item.stAskLevels.length < 2) return candidate;
+  let total = 0, units = 0, previous = Math.round(item.stSellOrd * 100);
+  for (const [price,count] of item.stAskLevels) {
+    if (!Number.isSafeInteger(price) || !Number.isSafeInteger(count) || count < 1 ||
+        price < previous || (!units && price !== previous) || price > item.stSellOrd * 108) break;
+    const added = Math.min(count,capacity.qty-units);
+    if (added <= 0) break;
+    const average = Math.ceil((total + price * added)/(units+added))/100;
+    if ((1-m.netSell/average)*100 > maxLoss) break;
+    total += price*added;
+    units += added;
+    previous = price;
+  }
+  if (units <= item.stSellCnt) return candidate;
+  const steamUsd = Math.ceil(total/units)/100;
+  const m2 = m.netSell / steamUsd;
+  return {...candidate, item:{...item,stSellCnt:units},m:{...m,steamUsd,m2,leg2LossPct:(1-m2)*100}};
+}
+
 function exitLimit(c, capacity, wallet, capital, isCSFloat) {
   return Math.max(0, Math.min(
     Math.floor((wallet + 1e-8) / Math.max(0.01, c.m.steamUsd)),
@@ -1176,6 +1199,8 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
       .map((candidate) => [candidate.item.n, candidate])).values()
   );
 
+  const deeper = leg2Pool.map(c => depthExit(c,cap >= 1500 || minSpeed === 'MODERATE' ? 21 : 15.5));
+  const hasDepth = deeper.some((c,i)=>c!==leg2Pool[i]);
   const l2ByScore = [...leg2Pool]
     .sort((a, b) => {
       const sa = -a.m.leg2LossPct + (a.vel.tier === 'A' ? 2.6 : 0) + Math.min(2, a.vel.turnover30Pct / 20);
@@ -1200,7 +1225,7 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
   const l2Cands = Array.from(new Map([...rankedExitCapacity.slice(0, 8), ...l2ByScore.slice(0, 10), ...rankedExitCapacity, ...l2ByScore, ...l2LowClick, ...affordableExits]
     .map((candidate) => [candidate.item.n, candidate])).values());
 
-  // Solve TOP-3 Leg 1 baskets for k1 = 1, 2, 3 (eliminates single-pick blind spots!)
+  const depthCands = hasDepth ? [...deeper].sort((a,b) => b.m.m2 - a.m.m2).slice(0,24) : [];
   const totalQtyLimit = Math.min(filters.totalBuyQtyLimit || Infinity, style === 'LOW_QTY' ? 10 : Infinity);
   const solveBuy = (count, topN) => solveLeg1TopForCount(
     l1Cands, cap, count, opts, effectiveMaxQ1, topN, requiredName, totalQtyLimit
@@ -1238,7 +1263,11 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
       if (multiOnly && k1 === 1 && k2 === 1) continue;
       let bestForCell = null;
       for (const l1Lines of l1Options) {
-        const plan = solveLeg2ForCount(l2Cands, l1Lines, cap, k2, opts, buyCountReq, sellCountReq, profitSearch);
+        let plan = solveLeg2ForCount(l2Cands, l1Lines, cap, k2, opts, buyCountReq, sellCountReq, profitSearch);
+        if (hasDepth && profitSearch && !filters.complement) {
+          const deeperPlan = solveLeg2ForCount(depthCands, l1Lines, cap, k2, opts, buyCountReq, sellCountReq, profitSearch);
+          if (deeperPlan && (!plan || compareProfitPlans(deeperPlan,plan,profitSearch)<0)) plan=deeperPlan;
+        }
         if (plan && (!bestForCell || (profitSearch ? compareProfitPlans(plan, bestForCell, profitSearch) < 0 : plan.basketScore > bestForCell.basketScore))) {
           bestForCell = plan;
         }
@@ -1292,8 +1321,9 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
 
   requestedCandidates.sort(profitSearch ? (a, b) => compareProfitPlans(a, b, profitSearch) : (a, b) => b.basketScore - a.basketScore);
   if (profitSearch && profitSearch !== 'stress') {
+    const allExits = hasDepth ? [...leg2Pool,...deeper.filter((c,i)=>c!==leg2Pool[i])] : leg2Pool;
     for (const plan of requestedCandidates.slice(0, 8)) {
-      const improved = improveExits(plan, leg2Pool, cap, opts);
+      const improved = improveExits(plan, allExits, cap, opts);
       if (improved) requestedCandidates.push(improved);
     }
     requestedCandidates.sort((a,b) => compareProfitPlans(a,b,profitSearch));

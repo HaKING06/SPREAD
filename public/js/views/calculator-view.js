@@ -1173,9 +1173,10 @@ export function initCalculatorView(app) {
     }
 
     const onlyVerified = document.getElementById('steamEvidenceOnly')?.checked;
-    const verified = app.items.filter(i => i.stHistoryScope === 'exact-usd' && hasCurrentSteamHistory(i)
-      && i.st30 > 0 && i.st7 > 0 && hasCurrentSteamAsk(i) && i.stSales?.some(sale =>
+    const historyPool = app.items.filter(i => i.stHistoryScope === 'exact-usd' && hasCurrentSteamHistory(i)
+      && i.st30 > 0 && i.st7 > 0 && i.stSales?.some(sale =>
         sale.p > 0 && sale.t * 1000 >= Date.now() - 604800000 && sale.t * 1000 <= Date.now()));
+    const verified = historyPool.filter(i => hasCurrentSteamAsk(i));
     const pool = onlyVerified ? verified : app.items;
     const coverageEl = document.getElementById('steamEvidenceCount');
     if (coverageEl) coverageEl.textContent = isTr()
@@ -1307,7 +1308,17 @@ export function initCalculatorView(app) {
     const patientOffer = alternative && alternative.cashOnlyProfitUsd > pl.cashOnlyProfitUsd + 0.01 ? alternative : null;
     const extraNames = patientOffer ? [...patientOffer.leg1Lines, ...patientOffer.leg2Lines].map(l => l.item.n) : [];
     const checking = [...planNames, ...singleNames, ...extraNames].some(n => now - (quoteAttempts.get(s.marketplace + ':' + n) || 0) >= 15 * 60 * 1000);
-    const pending = hydratePlan(splitActive ? [...planNames, ...singleNames, ...extraNames] : [...singleNames, ...planNames]);
+    // If listings expire while the history remains valid, request new quotes
+    // for the most useful entries and exits without displaying the draft.
+    const recheck = [];
+    if (onlyVerified && verified.length < 30 && historyPool.length &&
+        now - (app.market.lastEvidenceAttempt || 0) > 300000) {
+      app.market.lastEvidenceAttempt = now;
+      const tentative = optimizeMultiItemBasket(historyPool,basketOpts,s.capitalUsd,basketFilters)?.plan;
+      if (tentative) for (const l of [...tentative.leg1Lines,...tentative.leg2Lines])
+        if (!hasCurrentSteamAsk(l.item)) recheck.push(l.item.n);
+    }
+    const pending = hydratePlan([...(splitActive ? [...planNames, ...singleNames, ...extraNames] : [...singleNames, ...planNames]), ...recheck]);
     const basketMc = pl
       ? runMonteCarloSimulation({
         leg1Lines: pl.leg1Lines,
@@ -1798,7 +1809,7 @@ export function initCalculatorView(app) {
             : 'Live quotes were unavailable. This plan uses the saved market snapshot.'));
         }
         basketHost.appendChild(renderAlternatives());
-        const requiredCash = Math.ceil(pl.leg1Lines.reduce((sum, line) => sum + line.spentUsd + line.slippageUsd, 0) * 100) / 100;
+        const requiredCash = pl.entryCostUsd;
         if (requiredCash <= s.capitalUsd * 0.8) {
           basketHost.appendChild(el('p', { className: 'strategy-data-note' }, trNow
             ? `Bu planın alımları için fiyat kayması payıyla birlikte ${money(requiredCash)} gerekir. ${money(s.capitalUsd - requiredCash)} kullanılmaz.`

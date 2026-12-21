@@ -28,14 +28,14 @@ for (const cap of [900,50,150,500,15,2000,5000,100,300,1000]) {
     if (pair) {queue.add(pair.leg1.item.n);queue.add(pair.leg2.item.n);}
   }
 }
-const audit = ["★ Flip Knife | Fade (Factory New)","★ Sport Gloves | Occult (Battle-Scarred)","★ Talon Knife | Urban Masked (Field-Tested)","★ Flip Knife | Lore (Minimal Wear)","★ Gut Knife | Lore (Factory New)","M4A4 | Neo-Noir (Factory New)","AUG | Carved Jade (Factory New)","USP-S | Black Lotus (Factory New)"];
-for (const n of audit) queue.add(n);
+// Rotate the wider catalog behind the currently selected budget leaders.
 const visited=new Set();
 let requests=0,updated=0;
-const priority=[...new Set([...audit,...queue,...names])];
+const oldest = (a,b) => (rows[a]?.observed||0) - (rows[b]?.observed||0);
+const priority=[...new Set([...[...queue].slice(0,12), ...[...queue].sort(oldest), ...[...names].sort(oldest)])];
 for (const name of priority) {
   if (visited.has(name) || Date.now()-(rows[name]?.observed||0)<480000) continue;
-  if (requests>=36) break;
+  if (requests>=12) break;
   requests++;
   try {
     const r=await fetch('https://steamcommunity.com/market/listings/730/'+encodeURIComponent(name),
@@ -58,7 +58,7 @@ for (const name of priority) {
       updated++;
     }
   } catch (err) { console.warn(err.name); }
-  finally { await new Promise(r=>setTimeout(r,1300)); }
+  finally { await new Promise(r=>setTimeout(r,4500)); }
 }
 console.log({updated,requests,records:Object.keys(rows).length,priority:queue.size});
 if (!updated) throw new Error('No new Steam histories');
