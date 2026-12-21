@@ -597,6 +597,51 @@ function improveExits(plan, pool, cap, opts) {
     }
     used.add(bookKey(lines[index].item));
   }
+  // Jointly replace two exits. For each affordable prefix keep the best two
+  // distinct books so a tier cannot be spent twice by the same pair.
+  if (lines.length >= 2 && pool.length <= 600) {
+    const lots = [];
+    for (const c of pool) {
+      const key = bookKey(c.item);
+      const limit = exitLimit(c, c.capacity, wallet * share, cap, opts.marketplace !== 'YOUPIN');
+      for (let q=1; q<=limit; q++) {
+        const gross = q * c.m.netSell;
+        const net = gross - (opts.useBuyOrderForLeg2 ? 0 : slipCost(gross,q,c.qty,1.5));
+        lots.push({key,c,q,net,cost:q*c.m.steamUsd});
+      }
+    }
+    lots.sort((a,b)=>a.cost-b.cost);
+    for (let i=0; i<lines.length-1; i++) {
+      const j=i+1, a=lines[i], b=lines[j];
+      const funds=remaining+a.steamCostUsd+b.steamCostUsd;
+      used.delete(bookKey(a.item));
+      used.delete(bookKey(b.item));
+      let best=a.cashReturnUsd+b.cashReturnUsd-a.slippageUsd-b.slippageUsd+0.005;
+      let first, second, pair, cursor=0;
+      for (let n=lots.length-1;n>=0;n--) {
+        const x=lots[n];
+        if (used.has(x.key)) continue;
+        while (cursor<lots.length && lots[cursor].cost+x.cost<=funds+1e-8) {
+          const y=lots[cursor++];
+          if (used.has(y.key)) continue;
+          if (!first || y.net>first.net) {
+            if (first?.key!==y.key) second=first;
+            first=y;
+          } else if (first.key!==y.key && (!second || y.net>second.net)) second=y;
+        }
+        const y=first?.key===x.key ? second : first;
+        if (y && x.net+y.net>best) {best=x.net+y.net; pair=[x,y];}
+      }
+      if (pair) {
+        lines[i]=buildLeg2Line(pair[0].c,pair[0].q,opts);
+        lines[j]=buildLeg2Line(pair[1].c,pair[1].q,opts);
+        remaining=funds-lines[i].steamCostUsd-lines[j].steamCostUsd;
+        changed=true;
+      }
+      used.add(bookKey(lines[i].item));
+      used.add(bookKey(lines[j].item));
+    }
+  }
   if (!changed) return null;
   const result = evaluateFullBasket(plan.leg1Lines, {lines}, cap, opts, plan.k1Requested, plan.k2Requested);
   return result.totalSteamUsedUsd <= wallet && result.cashOnlyProfitUsd > plan.cashOnlyProfitUsd ? result : null;

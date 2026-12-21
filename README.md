@@ -222,4 +222,4 @@ Released under the [MIT License](LICENSE).
 
 ### Steam evidence refresh
 
-Run `node scripts/publish-steam.mjs` from the checkout with Node 22+ and Git push access to the dedicated `steam-data` branch. Only the generated sales history and listing file is published. The desktop task **SPREAD Steam Market Refresh** runs every ten minutes while the owner's session is available. It backs off on HTTP 403/429. The Worker accepts listing evidence for 15 minutes and historical observations for six hours. If the collector is offline, the verified pool may shrink to zero. The optional broader search includes estimates.
+Cloudflare schedules a catalog scan every two minutes. KV stores independent cursors, retry times and observations. Check `/api/collector` for actual progress. GitHub Actions also prioritizes popular Steam routes every 20 minutes and persists observations in the steam-data branch. Scheduling is best effort. HTTP 403/429 pauses the affected feed. Listings expire after 15 minutes and Steam history after six hours. Coverage can drop to zero during outages.

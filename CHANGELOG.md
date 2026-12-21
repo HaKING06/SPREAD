@@ -3,6 +3,7 @@
 ## 13.0.0 - 2026-12-21
 
 - Run scheduled market collection on Cloudflare with persistent cursors, per-source cooldowns and a public freshness endpoint.
+- Schedule priority Steam observations on GitHub Actions. Compare pairs of cash exits within the same wallet and market limits.
 
 ## 12.9.1 - 2026-12-21
 
