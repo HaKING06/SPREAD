@@ -45,8 +45,10 @@ export async function collectMarkets(env,parseGraph,now=Date.now()) {
     const stats=state.stats[source]={cursor:last.cursor||0,retryAt:last.retryAt||0,
       lastSuccess:last.lastSuccess||0,status:last.status||0,updated:0,attempted:0};
     if (stats.retryAt>now) return;
+    // Resume gently after throttling; increase batch size only after clean runs.
+    stats.batch = last.retryAt ? 1 : Math.min(count,(last.batch || 1)+1);
     stats.retryAt=0;
-    for (let i=0;i<count;i++) {
+    for (let i=0;i<stats.batch;i++) {
       const name=names[stats.cursor % names.length];
       stats.cursor=(stats.cursor+1)%names.length;
       stats.attempted++;
@@ -56,7 +58,7 @@ export async function collectMarkets(env,parseGraph,now=Date.now()) {
         if (updated) stats.lastSuccess=Date.now();
       } catch {stats.status=0;}
       if (stats.retryAt || Date.now()-now>70000) break;
-      if (i+1<count) await pause(1200);
+      if (i+1<stats.batch) await pause(9000);
     }
   }
   await Promise.all([
@@ -75,7 +77,7 @@ export async function collectMarkets(env,parseGraph,now=Date.now()) {
       }
       return updated;
     }),
-    run('cash',12,async(name,stats)=>{
+    run('cash',6,async(name,stats)=>{
       const r=await download('https://csfloat.com/api/v1/history/'+encodeURIComponent(name)+'/graph',stats);
       if (!r) return 0;
       const at=Date.now()-Number(r.headers.get('age')||0)*1000;
