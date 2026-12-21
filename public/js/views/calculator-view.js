@@ -1283,8 +1283,8 @@ export function initCalculatorView(app) {
       const button=el('button',{className:'btn',type:'button'},label);
       const output=el('div');
       scan.replaceChildren(button,mode,el('span',{className:'strategy-data-note'},tr
-        ? 'Standart tarama güncel Steam ilanı, Steam ve CSFloat satışları ve stres altında en az başabaş sonuç gerektirir. Teyitsiz taramada olası nakit açığı tahmini kârla sınırlıdır.'
-        : 'Default scan requires recent Steam asks, Steam and CSFloat sales and nonnegative stressed cash. Indicative scans limit stressed cash shortfall to projected profit.'),output);
+        ? 'Standart tarama güncel Steam ilanı, Steam ve CSFloat satışları ve stres altında en az başabaş sonuç gerektirir. Teyitsiz taramada modelin hesapladığı stres zararı tahmini kârı aşan planlar elenir. Gerçek zarar daha yüksek olabilir.'
+        : 'Default scan requires recent Steam asks, Steam and CSFloat sales and nonnegative stressed cash. Estimates exclude plans with modeled stress losses above projected profit. Actual losses may be higher.'),output);
       preview.onchange=()=>{
         output.replaceChildren();
         button.textContent=preview.checked?(tr?'Teyitsiz tahminleri tara':'Scan estimates'):label;
@@ -1809,7 +1809,10 @@ export function initCalculatorView(app) {
           el(
             'div',
             { className: 'txt-muted', style: { fontSize: '12.5px' } },
-            trNow
+            onlyVerified && !verified.length
+              ? (trNow ? 'Güncel Steam ilanı ile yakın tarihli satış kaydı birlikte doğrulanamadı. Doğrulanmış öneriler için veri yenilenmesi gerekiyor.'
+                : 'No recent Steam sales matched a fresh listing. Verified plans need an updated feed.')
+              : trNow
               ? 'Bu adet ve likidite koşullarına uyan sepet bulunamadı. Çıkış sayısını Oto seçerek diğer seçenekleri gör.'
               : 'No basket meets these counts and liquidity filters. Set the exit count to Auto to see other options.'
           )
