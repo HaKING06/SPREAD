@@ -9,7 +9,8 @@ export function hasSalesEvidence(i,now=Date.now()) {
     hasCurrentSteamAsk(i,now) && i.st30>=i.st7 && i.st7>0 && i.stMedian30>0 &&
     i.stSales?.some(s=>s.p>0 && s.q>0 && s.t*1000<=now && now-s.t*1000<604800000);
 }
-export function qualifies(plan,strict) {
+export function qualifies(plan,strict,profitFirst=false) {
+  if (!strict && profitFirst) return plan.cashOnlyProfitUsd>0 && Number.isFinite(plan.stressProfitUsd);
   if (!(plan.cashOnlyProfitUsd>0) || !(plan.stressProfitUsd>= (strict?0:-plan.cashOnlyProfitUsd))) return false;
   if (!strict) return true;
   return plan.leg2Lines.every(({item,qty})=>hasCurrentFloatHistory(item) &&
@@ -31,7 +32,7 @@ export function screenPortfolio(items,opts,budget,filters={}) {
   const pairs=[];
   for (const cap of new Set([budget,Math.min(budget,15),Math.min(budget,25),Math.min(budget,50),Math.min(budget,300),Math.min(budget,900)])) {
     scanCashPairs(universe,settings,cap,{...filters,verifiedSearch:strict,excludedExitNames:disallowed},p=>{
-      if(qualifies(p,strict) && p.entryCostUsd<=cap && p.totalSteamUsedUsd<=p.totalNetSteamUsd) pairs.push(p);
+      if(qualifies(p,strict,filters.profitFirst) && p.entryCostUsd<=cap && p.totalSteamUsedUsd<=p.totalNetSteamUsd) pairs.push(p);
     });
   }
   // Include the same low and medium wallet candidates at every higher balance.
@@ -42,7 +43,7 @@ export function screenPortfolio(items,opts,budget,filters={}) {
     const accept=plans=>{
       for(const p of plans) {
         if(p && p.entryCostUsd<=cap && p.totalSteamUsedUsd<=p.totalNetSteamUsd &&
-          qualifies(p,strict)) pairs.push(p);
+          qualifies(p,strict,filters.profitFirst)) pairs.push(p);
       }
     };
     for(const objective of ['cash','stress']) {
@@ -76,7 +77,7 @@ export function screenPortfolio(items,opts,budget,filters={}) {
       let plan;
       const consider = candidates=>{
         for (const p of candidates) {
-          if (!p || p.entryCostUsd>cap || p.totalSteamUsedUsd>p.totalNetSteamUsd+1e-7 || !qualifies(p,strict)) continue;
+          if (!p || p.entryCostUsd>cap || p.totalSteamUsedUsd>p.totalNetSteamUsd+1e-7 || !qualifies(p,strict,filters.profitFirst)) continue;
           if (!plan || p.cashOnlyProfitUsd>plan.cashOnlyProfitUsd ||
               (p.cashOnlyProfitUsd===plan.cashOnlyProfitUsd && p.stressProfitUsd>plan.stressProfitUsd)) plan=p;
         }

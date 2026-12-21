@@ -53,7 +53,7 @@ export function initCalculatorView(app) {
   let lastBasket = null;
   let lastSteamVerifyKey = '';
   let comparisonView = null;
-  let scanWorker, scanKey;
+  let scanWorker, scanKey, scanMode='verified';
   const quoteAttempts = new Map();
   const evidenceChecks = new Map();
   const entryHistoryAttempts = new Map();
@@ -1277,18 +1277,26 @@ export function initCalculatorView(app) {
       scanWorker?.terminate();
       scanKey=identity;
       const tr=isTr();
-      const label=tr?'30 günlük satışlarla sepet tara':'Scan baskets using 30-day sales';
-      const preview=el('input',{type:'checkbox'});
-      const mode=el('label',{className:'scan-mode'},preview,tr?'Teyitsiz tahminleri de tara':'Include unverified estimates');
-      const button=el('button',{className:'btn',type:'button'},label);
+      const preview=el('select',null,
+        el('option',{value:'verified'},tr?'30 günlük satışlarla doğrula':'Verify 30-day sales'),
+        el('option',{value:'profit'},tr?'En yüksek tahmini kâr':'Highest estimated profit'),
+        el('option',{value:'limited'},tr?'Stres filtreli tahmin':'Stress-filtered estimate'));
+      preview.value=scanMode;
+      const mode=el('label',{className:'scan-mode'},tr?'Tarama modu':'Scan mode',preview);
+      const button=el('button',{className:'btn',type:'button'},tr?'Sepetleri tara':'Scan baskets');
       const output=el('div');
-      scan.replaceChildren(button,mode,el('span',{className:'strategy-data-note'},tr
-        ? 'Standart tarama güncel Steam ilanı, Steam ve CSFloat satışları ve stres altında en az başabaş sonuç gerektirir. Teyitsiz taramada modelin hesapladığı stres zararı tahmini kârı aşan planlar elenir. Gerçek zarar daha yüksek olabilir.'
-        : 'Default scan requires recent Steam asks, Steam and CSFloat sales and nonnegative stressed cash. Estimates exclude plans with modeled stress losses above projected profit. Actual losses may be higher.'),output);
+      const note=el('span',{className:'strategy-data-note'});
+      scan.replaceChildren(mode,note,button,output);
       preview.onchange=()=>{
+        scanMode=preview.value;
         output.replaceChildren();
-        button.textContent=preview.checked?(tr?'Teyitsiz tahminleri tara':'Scan estimates'):label;
+        note.textContent=scanMode==='profit'
+          ? (tr?'Teyitsiz fiyatlar dahil. Stres zararı tahmini kârı aşabilir.':'Includes unverified prices. Stress losses can exceed estimated profit.')
+          : scanMode==='limited'
+            ? (tr?'Teyitsiz fiyatlar dahil. Stres zararı tahmini kârı aşan sepetler elenir.':'Includes estimates. Excludes modeled losses above projected profit.')
+            : (tr?'Güncel Steam ilanı, Steam ve CSFloat satışları ve stres testinde en az başabaş sonuç gerekir.':'Requires fresh Steam listings, Steam and CSFloat sales and nonnegative stressed cash.');
       };
+      preview.onchange();
       button.onclick=()=>{
         button.disabled=true;
         preview.disabled=true;
@@ -1298,7 +1306,7 @@ export function initCalculatorView(app) {
           worker.terminate();
           button.disabled=false;
           preview.disabled=false;
-          button.textContent=preview.checked?(tr?'Teyitsiz tahminleri tara':'Scan estimates'):label;
+          button.textContent=tr?'Sepetleri tara':'Scan baskets';
         };
         worker.onerror=()=>{finish();output.textContent=tr?'Tarama tamamlanamadı.':'Scan failed.';};
         worker.onmessage=({data:r})=>{
@@ -1319,7 +1327,7 @@ export function initCalculatorView(app) {
                 ...lines.map(l=>el('div',null,l.qty+' × '+l.item.n+' · '+money(leg?l.steamCostUsd:l.spentUsd)))
               ]))));
         };
-        worker.postMessage({items:app.items,opts:evalOpts,budget,filters:{...advisorFilters,strict:!preview.checked}});
+        worker.postMessage({items:app.items,opts:evalOpts,budget,filters:{...advisorFilters,strict:scanMode==='verified',profitFirst:scanMode==='profit'}});
       };
     }
     const basketHost = document.getElementById('basketBlueprintPanel');

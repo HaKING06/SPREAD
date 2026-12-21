@@ -1,5 +1,9 @@
 # Changelog
 
+## 13.2.1 - 2026-12-22
+
+- Restore profit-first estimates as a separate mode alongside verified and stress-filtered scans.
+
 ## 13.2.0 - 2026-12-21
 
 - Require observed Steam sales, fresh listings, CSFloat exit history and nonnegative stress in the default portfolio scan.
