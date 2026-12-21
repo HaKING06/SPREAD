@@ -27,12 +27,12 @@ function getTourSteps(app) {
     },
     {
       id: 'strategies',
-      selectors: ['.v14-mode-strip', '#v14IntelligenceStudio'],
+      selectors: ['.v14-control-dock', '.v14-mode-strip', '#v14IntelligenceStudio'],
       badge: tr ? 'ADIM 2' : 'STEP 2',
-      title: tr ? '4 Ana Mod & 8 Özel Strateji' : '4 Core Modes & 8 Specialized Strategies',
+      title: tr ? 'Filtre Çubuğu & 12 Strateji Modu' : 'Precision Filters & 12 Strategy Modes',
       body: tr
-        ? 'Önerilen (SPREAD AI), Maks. Kâr, Güvenli Liman veya Hızlı Nakit arasında tek tıkla geç. Kasa, Sabırlı veya Az İşlem gibi diğer 8 stratejiyi görmek için alttaki "+ 8 Özel Strateji" düğmesine basabilirsin.'
-        : 'Switch in one click between SPREAD AI, Max Profit, Safe Haven, or Fast Cash. Click "+ 8 Specialized Strategies" anytime for Cases, Patient, Low Friction, or Hunter modes.',
+        ? 'Üst çubuktan En Fazla Adet, Satış Hızı, Zor Satılanları Gizle ve Sepet/Bölme Modunu ayarlayabilir; sol sütundaki 4 ana mod ile + 8 özel strateji arasında sayfa kaymadan anında geçiş yapabilirsin.'
+        : 'Tune Max Items, Sell Speed, Clean Pool, and Multi-Item Split right in the control bar, then switch seamlessly across the 4 core modes and + 8 specialized strategies on the left rail.',
       demoAction: {
         label: tr ? '✨ 8 Özel Stratejiyi Aç / Kapat' : '✨ Toggle 8 Specialized Strategies',
         onClick: () => {
@@ -71,12 +71,12 @@ function getTourSteps(app) {
     },
     {
       id: 'actions',
-      selectors: ['.hero-actions'],
+      selectors: ['#workspaceBottomDock', '.hero-actions'],
       badge: tr ? 'ADIM 6' : 'STEP 6',
-      title: tr ? '14 Günlük Takip & Link Paylaşımı' : '14-Day Cycle Tracker & Sharing',
+      title: tr ? '12 Döngü Grafikleri, Kur Çevirici & Klasik Mod' : '12-Cycle Charts, FX Converter & Classic Mode',
       body: tr
-        ? 'İşleme başladığında "+ Bu Döngüyü Takibe Al" ile 7+7 günlük Valve takas kilidini canlı sayaçta takip et. "↗ Paylaş" ile tüm planını tek bir bağlantıyla arkadaşlarına gönder.'
-        : 'Click "+ Track This Cycle" to follow the 7+7-day Valve trade-hold countdown. Use "↗ Share" to copy a direct link that opens your exact desk setup.'
+        ? 'Alt bölümde canlı 4 para birimli kur çevirici, 12 döngülük bileşik büyüme eğrisi ve fiyat risk haritası her zaman hazır; istersen tek tıkla Klasik Tekli/Sepet Kıyaslama sekmesine de geçebilirsin.'
+        : 'Below the desk you always have the live 4-currency FX converter, 12-cycle compounding curve, and price volatility heatmap — plus a 1-click tab for Classic Single/Basket comparison.'
     },
     {
       id: 'controls',

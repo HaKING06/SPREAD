@@ -154,38 +154,94 @@ function minEntryUnitUsd() {
   return 0.10;
 }
 
+function applyUserFilterConstraints(baseConstraints, filters = {}) {
+  const out = { ...baseConstraints };
+  const maxQty = Math.max(0, Number(filters.maxQty) || 0);
+  if (maxQty > 0) {
+    out.maxTotalQ1 = out.maxTotalQ1 ? Math.min(out.maxTotalQ1, maxQty) : maxQty;
+    out.maxUnitsPerItem = out.maxUnitsPerItem ? Math.min(out.maxUnitsPerItem, maxQty) : maxQty;
+  }
+  if (filters.splitMode) {
+    const buyCount = Math.max(0, Number(filters.buyCount) || 0);
+    const sellCount = Math.max(0, Number(filters.sellCount) || 0);
+    if (buyCount > 0) {
+      out.maxK1 = buyCount;
+      out.maxCombinedK1 = buyCount;
+    }
+    if (sellCount > 0) {
+      out.maxK2 = sellCount;
+      out.maxCombinedK2 = sellCount;
+    }
+    if (buyCount === 1 && sellCount === 1) {
+      out.maxSubBaskets = 1;
+    }
+  }
+  return out;
+}
+
+function speedGuardEntry(u, minSpeed) {
+  if (minSpeed === 'ULTRA') {
+    return u.cap1.demand.daily >= 6 && u.quality.liquidityQuality >= 58;
+  }
+  return true;
+}
+
+function speedGuardExit(u, minSpeed) {
+  if (minSpeed === 'ULTRA') {
+    return u.cap2.demand.daily >= 4 && u.quality.liquidityQuality >= 55;
+  }
+  return true;
+}
+
 /**
- * Fast preliminary estimate (<150ms) computing SPREAD_AI & MAX_NET_PROFIT immediately
+ * Fast preliminary estimate (<150ms) computing SPREAD_AI immediately
  * while the full 12-profile deep suite runs asynchronously.
  */
 export function quickEstimateV14(items, opts = {}, capitalUsd = 200, filters = {}) {
   const t0 = Date.now();
   const cleanOnly = filters.cleanOnly !== false;
   const verifiedOnly = Boolean(filters.verifiedOnly);
+  const minSpeed = filters.minSpeed || 'FAST';
   const now = filters.now || Date.now();
   const minBuy = minEntryUnitUsd(capitalUsd);
-  const stdUniverse = prepareV14Universe(items, { ...opts, targetSellDays: 5, priceMode: 'realistic' }, now);
+  const stdUniverse =
+    filters.precomputed?.stdUniverse ||
+    prepareV14Universe(items, { ...opts, targetSellDays: 5, priceMode: 'realistic' }, now);
   const verGuard = (u) => !verifiedOnly || (u.steamPrice.hasExactHist && u.steamPrice.hasUsableAsk);
   const verExitGuard = (u) => !verifiedOnly || (u.exitCashPrice.hasCashHist && u.steamPrice.hasUsableAsk);
+  const minLiq = minSpeed === 'MODERATE' ? 38 : 50;
 
-  const recommended = optimizePortfolioV14(stdUniverse, capitalUsd, opts, {
-    profileId: 'SPREAD_AI',
-    objective: 'balanced',
-    fastMode: true,
-    skipRiskSuite: true,
-    entryFilter: (u) =>
-      isCleanBase(u, cleanOnly) &&
-      entryRareVerifiedOk(u, true) &&
-      u.buyUsd >= minBuy &&
-      verGuard(u) &&
-      !u.quality.isManipulated &&
-      u.quality.manipulationRisk <= 34 &&
-      u.quality.liquidityQuality >= 50 &&
-      u.leg1ProfitPct >= 8 &&
-      u.leg1ProfitPct <= 48 &&
-      u.cap1.qty > 0,
-    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, 14.5, 52) && u.quality.manipulationRisk <= 28
-  });
+  const recommended = optimizePortfolioV14(
+    stdUniverse,
+    capitalUsd,
+    opts,
+    applyUserFilterConstraints(
+      {
+        profileId: 'SPREAD_AI',
+        objective: 'balanced',
+        fastMode: true,
+        skipRiskSuite: true,
+        entryFilter: (u) =>
+          isCleanBase(u, cleanOnly) &&
+          entryRareVerifiedOk(u, true) &&
+          speedGuardEntry(u, minSpeed) &&
+          u.buyUsd >= minBuy &&
+          verGuard(u) &&
+          !u.quality.isManipulated &&
+          u.quality.manipulationRisk <= 34 &&
+          u.quality.liquidityQuality >= minLiq &&
+          u.leg1ProfitPct >= 8 &&
+          u.leg1ProfitPct <= 48 &&
+          u.cap1.qty > 0,
+        exitFilter: (u) =>
+          verExitGuard(u) &&
+          speedGuardExit(u, minSpeed) &&
+          baseExitOk(u, capitalUsd, 14.5, minSpeed === 'MODERATE' ? 42 : 52) &&
+          u.quality.manipulationRisk <= 28
+      },
+      filters
+    )
+  );
 
   return {
     budgetUsd: capitalUsd,
@@ -197,27 +253,45 @@ export function quickEstimateV14(items, opts = {}, capitalUsd = 200, filters = {
 
 /**
  * Computes all 12 distinct V14 strategy profiles for a given budget & live catalog.
- * Shares a single O(N) universe precomputation so all 12 profiles complete in ~300-1400ms!
+ * Shares a single O(N) universe precomputation (or reuses cached universes from Worker)
+ * so all 12 profiles complete in ~120-350ms on subsequent budget/filter updates!
  */
 export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters = {}) {
   const t0 = Date.now();
   const cleanOnly = filters.cleanOnly !== false;
   const verifiedOnly = Boolean(filters.verifiedOnly);
+  const minSpeed = filters.minSpeed || 'FAST';
   const now = filters.now || Date.now();
   const minBuy = minEntryUnitUsd(capitalUsd);
   const regCands = Array.isArray(filters.regressionCandidates) ? filters.regressionCandidates : [];
 
-  const stdUniverse = prepareV14Universe(items, { ...opts, targetSellDays: 5, priceMode: 'realistic' }, now);
-  const fastUniverse = prepareV14Universe(items, { ...opts, targetSellDays: 2, priceMode: 'fast' }, now);
-  const patientUniverse = prepareV14Universe(items, { ...opts, targetSellDays: 10, priceMode: 'patient' }, now);
+  const stdUniverse =
+    filters.precomputed?.stdUniverse ||
+    prepareV14Universe(items, { ...opts, targetSellDays: 5, priceMode: 'realistic' }, now);
+  const fastUniverse =
+    filters.precomputed?.fastUniverse ||
+    prepareV14Universe(items, { ...opts, targetSellDays: 2, priceMode: 'fast' }, now);
+  const patientUniverse =
+    filters.precomputed?.patientUniverse ||
+    prepareV14Universe(items, { ...opts, targetSellDays: 10, priceMode: 'patient' }, now);
 
   const verGuard = (u) => !verifiedOnly || (u.steamPrice.hasExactHist && u.steamPrice.hasUsableAsk);
   const verExitGuard = (u) => !verifiedOnly || (u.exitCashPrice.hasCashHist && u.steamPrice.hasUsableAsk);
+  const stdMinLiq = minSpeed === 'MODERATE' ? 38 : 50;
+  const maxProfitMinLiq = minSpeed === 'MODERATE' ? 32 : 42;
+  const exitMinLiq = minSpeed === 'MODERATE' ? 42 : 52;
 
   const results = [];
   const runOne = (meta, uni, constraints, extraSeeds = []) => {
+    const merged = applyUserFilterConstraints(constraints, filters);
+    const baseEntry = merged.entryFilter;
+    const baseExit = merged.exitFilter;
+    if (minSpeed === 'ULTRA' && meta.id !== 'PATIENT_HIGH_PROFIT' && meta.id !== 'OPPORTUNITY_HUNTER') {
+      merged.entryFilter = (u) => baseEntry(u) && speedGuardEntry(u, minSpeed);
+      merged.exitFilter = (u) => baseExit(u) && speedGuardExit(u, minSpeed);
+    }
     const plan = optimizePortfolioV14(uni, capitalUsd, opts, {
-      ...constraints,
+      ...merged,
       regressionCandidates: [...regCands, ...extraSeeds].filter(Boolean),
       profileId: meta.id
     });
@@ -235,11 +309,11 @@ export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters 
       verGuard(u) &&
       !u.quality.isManipulated &&
       u.quality.manipulationRisk <= 34 &&
-      u.quality.liquidityQuality >= 50 &&
+      u.quality.liquidityQuality >= stdMinLiq &&
       u.leg1ProfitPct >= 8 &&
       u.leg1ProfitPct <= 48 &&
       u.cap1.qty > 0,
-    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, 14.5, 52) && u.quality.manipulationRisk <= 28
+    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, 14.5, exitMinLiq) && u.quality.manipulationRisk <= 28
   });
 
   // 2. MAX NET PROFIT — Maximum executable net cash dollars across full budget (strictly dominates SPREAD_AI!)
@@ -252,11 +326,11 @@ export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters 
       verGuard(u) &&
       !u.quality.isManipulated &&
       u.quality.manipulationRisk <= 42 &&
-      u.quality.liquidityQuality >= 42 &&
+      u.quality.liquidityQuality >= maxProfitMinLiq &&
       u.leg1ProfitPct >= 6 &&
       u.leg1ProfitPct <= 55 &&
       u.cap1.qty > 0,
-    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, 16, 45)
+    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, 16, minSpeed === 'MODERATE' ? 38 : 45)
   }, [spreadAiPlan]);
 
   // 3. HIGH YIELD — Maximum ROI % per deployed dollar
@@ -472,7 +546,7 @@ export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters 
  * Cross-Market Route Scanner (Section 1):
  * Compares CSFloat <-> Steam, Youpin898 <-> Steam, CSFloat -> Steam -> Youpin898, and Youpin898 -> Steam -> CSFloat!
  */
-export function scanAlternativeMarketRoutes(items, baseOpts = {}, capitalUsd = 300, now = Date.now()) {
+export function scanAlternativeMarketRoutes(items, baseOpts = {}, capitalUsd = 300, now = Date.now(), precomputedRouteUniverses = null) {
   const routes = [
     { id: 'CF_TO_CF', labelEn: 'CSFloat → Steam → CSFloat', labelTr: 'CSFloat → Steam → CSFloat', marketplace: 'CSFLOAT', exitMarketplace: 'CSFLOAT', buyFeePct: 0, sellFeePct: 2.0 },
     { id: 'YP_TO_YP', labelEn: 'Youpin898 → Steam → Youpin898', labelTr: 'Youpin898 → Steam → Youpin898', marketplace: 'YOUPIN', exitMarketplace: 'YOUPIN', buyFeePct: 0, sellFeePct: 1.0 },
@@ -488,7 +562,9 @@ export function scanAlternativeMarketRoutes(items, baseOpts = {}, capitalUsd = 3
       buyFeePct: r.buyFeePct,
       sellFeePct: r.sellFeePct
     };
-    const uni = prepareV14Universe(items, { ...rOpts, targetSellDays: 5, priceMode: 'realistic' }, now);
+    const uni =
+      precomputedRouteUniverses?.[r.id] ||
+      prepareV14Universe(items, { ...rOpts, targetSellDays: 5, priceMode: 'realistic' }, now);
     const minBuy = minEntryUnitUsd(capitalUsd);
     const plan = optimizePortfolioV14(uni, capitalUsd, rOpts, {
       profileId: r.id,

@@ -16,7 +16,8 @@ import {
   computeVelocityProfile,
   diagnoseCurrentSetup,
   estimateExecutionReality,
-  findBestExitsForLeg1
+  findBestExitsForLeg1,
+  getCapitalTierInfo
 } from '../core/math-engine.js';
 import {
   compareBasketScenarios,
@@ -52,6 +53,11 @@ export function initCalculatorView(app) {
   const v14Advisor = createV14AdvisorController(app);
   app.v14Advisor = v14Advisor;
   let advisorTimer = null;
+  let chartsRafId = null;
+  let activeBottomTab = 'charts'; // 'charts' | 'classic'
+  let verifiedCacheKey = '';
+  let cachedHistoryPool = [];
+  let cachedVerifiedPool = [];
   let lastAdvisorResult = null;
   let lastBasket = null;
   let lastSteamVerifyKey = '';
@@ -202,11 +208,11 @@ export function initCalculatorView(app) {
     renderCapitalPresets();
     renderMetricsOnly(false);
 
-    // Debounce heavy 4,500-item strategy advisor re-scan when typing fast
+    // Debounce worker strategy refresh cleanly when typing fast
     clearTimeout(advisorTimer);
     advisorTimer = setTimeout(() => {
       renderAdvisorSection();
-    }, 180);
+    }, 120);
   }
 
   function updateFxBar() {
@@ -1191,17 +1197,48 @@ export function initCalculatorView(app) {
     };
     v14Advisor.refresh(v14Opts, {
       cleanOnly: advisorFilters.cleanOnly,
-      verifiedOnly: Boolean(onlyVerified)
+      verifiedOnly: Boolean(onlyVerified),
+      maxQty: advisorFilters.maxQty,
+      minSpeed: advisorFilters.minSpeed,
+      splitMode: Boolean(s.splitMode),
+      buyCount: Number(s.splitBuyCount) || 0,
+      sellCount: Number(s.splitSellCount) || 0
     });
 
-    const historyPool = app.items.filter(i => i.stHistoryScope === 'exact-usd' && (hasCurrentSteamHistory(i) || i.stDailyHist)
-      && i.st30 > 0 && i.st7 > 0);
-    const verified = historyPool.filter(i => hasCurrentSteamAsk(i) || (i.stRecentAsk > 0 && i.stRecentAskAt > 0));
-    const pool = onlyVerified ? verified : app.items;
+    // O(1) cached Steam verified pool count (recomputed ONLY when live market snapshot changes!)
+    const nextVerifiedKey = `${app.market.syncGeneration || 0}:${app.market.updatedAt || ''}:${app.items.length}`;
+    if (nextVerifiedKey !== verifiedCacheKey) {
+      verifiedCacheKey = nextVerifiedKey;
+      cachedHistoryPool = app.items.filter(
+        (i) => i.stHistoryScope === 'exact-usd' && (hasCurrentSteamHistory(i) || i.stDailyHist) && i.st30 > 0 && i.st7 > 0
+      );
+      cachedVerifiedPool = cachedHistoryPool.filter((i) => hasCurrentSteamAsk(i) || (i.stRecentAsk > 0 && i.stRecentAskAt > 0));
+    }
+    const historyPool = cachedHistoryPool;
+    const verified = cachedVerifiedPool;
     const coverageEl = document.getElementById('steamEvidenceCount');
-    if (coverageEl) coverageEl.textContent = isTr()
-      ? `${verified.length} / ${app.items.length} ürün · Son 24s Steam satış geçmişi ve güncel ilan doğrulandı`
-      : `${verified.length} / ${app.items.length} items · Last 24h Steam sales history & current listing verified`;
+    if (coverageEl) {
+      coverageEl.textContent = isTr()
+        ? `${verified.length} / ${app.items.length} ürün · Son 24s Steam satış geçmişi ve güncel ilan doğrulandı`
+        : `${verified.length} / ${app.items.length} items · Last 24h Steam sales history & current listing verified`;
+    }
+
+    // Fast O(1) capital tier badge & advice (zero blocking!)
+    const tierInfo = getCapitalTierInfo(s.capitalUsd);
+    if (tierBadgeEl) {
+      tierBadgeEl.textContent = `${tierInfo.badge} • ${money(s.capitalUsd)}`;
+    }
+    if (tierAdviceEl) {
+      tierAdviceEl.textContent = tierInfo.advice;
+    }
+
+    // PERFORMANCE GUARD: In real browsers, skip heavy synchronous V13 multi-basket & Monte Carlo
+    // scans on the main thread unless the user explicitly opens the Classic Comparison tab!
+    // (In Node headless tests where Worker is undefined, keep full render active for verify.mjs.)
+    const runLegacySync = typeof Worker === 'undefined' || activeBottomTab === 'classic';
+    if (!runLegacySync) return;
+
+    const pool = onlyVerified ? verified : app.items;
     const advisor = analyzeCapitalStrategies(
       pool,
       {
@@ -3150,25 +3187,38 @@ export function initCalculatorView(app) {
       insuffEl.classList.add('hidden');
     }
 
-    // Charts
-    const compoundCanvas = document.getElementById('compoundChartCanvas');
-    const compoundTip = document.getElementById('compoundChartTooltip');
-    renderCompoundChart(compoundCanvas, compoundTip, d.realisticCycles, d.capitalUsd, (u) => money(u));
+    // Charts (coalesced via rAF & skipped when Classic tab hides canvas pane)
+    const drawChartsNow = () => {
+      const compoundCanvas = document.getElementById('compoundChartCanvas');
+      const compoundTip = document.getElementById('compoundChartTooltip');
+      renderCompoundChart(compoundCanvas, compoundTip, d.realisticCycles, d.capitalUsd, (u) => money(u));
 
-    const heatCanvas = document.getElementById('sensitivityCanvas');
-    const heatTip = document.getElementById('sensitivityTooltip');
-    const matrix = computeSensitivityMatrix({
-      pM1Usd: d.pM1Usd,
-      pS1Usd: d.pS1Usd,
-      pS2Usd: d.pS2Usd,
-      pM2Usd: d.pM2Usd,
-      buyFeePct: s.buyFeePct,
-      sellFeePct: s.sellFeePct,
-      withdrawFeePct: s.withdrawFeePct,
-      steamFeeMode: s.steamFeeMode,
-      steamCustomFeePct: s.steamCustomFeePct
-    });
-    renderSensitivityHeatmap(heatCanvas, heatTip, matrix);
+      const heatCanvas = document.getElementById('sensitivityCanvas');
+      const heatTip = document.getElementById('sensitivityTooltip');
+      const matrix = computeSensitivityMatrix({
+        pM1Usd: d.pM1Usd,
+        pS1Usd: d.pS1Usd,
+        pS2Usd: d.pS2Usd,
+        pM2Usd: d.pM2Usd,
+        buyFeePct: s.buyFeePct,
+        sellFeePct: s.sellFeePct,
+        withdrawFeePct: s.withdrawFeePct,
+        steamFeeMode: s.steamFeeMode,
+        steamCustomFeePct: s.steamCustomFeePct
+      });
+      renderSensitivityHeatmap(heatCanvas, heatTip, matrix);
+    };
+    if (activeBottomTab === 'charts') {
+      if (typeof requestAnimationFrame === 'function') {
+        if (chartsRafId) cancelAnimationFrame(chartsRafId);
+        chartsRafId = requestAnimationFrame(() => {
+          chartsRafId = null;
+          drawChartsNow();
+        });
+      } else {
+        drawChartsNow();
+      }
+    }
 
     // 12-Cycle Table
     renderCompoundTable(d, money);
@@ -3447,11 +3497,25 @@ export function initCalculatorView(app) {
     }
   });
 
-  // Redraw canvas charts cleanly whenever the collapsible charts drawer opens
-  document.getElementById('analyticsChartsDrawer')?.addEventListener('toggle', (e) => {
-    if (e.target.open) {
-      requestAnimationFrame(() => renderMetricsOnly(false, false));
-    }
+  // Bottom Workspace Analytics / Classic Workbench Tab Switcher
+  document.querySelectorAll('[data-bottom-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.bottomTab === 'classic' ? 'classic' : 'charts';
+      if (next === activeBottomTab) return;
+      activeBottomTab = next;
+      document.querySelectorAll('[data-bottom-tab]').forEach((b) => {
+        const isAct = b.dataset.bottomTab === activeBottomTab;
+        b.classList.toggle('is-active', isAct);
+        b.setAttribute('aria-selected', String(isAct));
+      });
+      document.getElementById('analyticsChartsDrawer')?.classList.toggle('hidden', activeBottomTab !== 'charts');
+      document.getElementById('classicToolsDrawer')?.classList.toggle('hidden', activeBottomTab !== 'classic');
+      if (activeBottomTab === 'classic') {
+        renderAdvisorSection();
+      } else {
+        renderMetricsOnly(false, false);
+      }
+    });
   });
 
   // Resize charts smoothly

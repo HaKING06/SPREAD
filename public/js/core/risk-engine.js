@@ -335,14 +335,35 @@ export function simulateStressScenario(plan, scenario, fallbackExitPool = [], op
   };
 }
 
+function selectCompactFallbackExits(fallbackExitPool = []) {
+  if (!Array.isArray(fallbackExitPool) || fallbackExitPool.length <= 60) return fallbackExitPool;
+  const small = [];
+  const mid = [];
+  const large = [];
+  for (const cand of fallbackExitPool) {
+    const p = Number(cand.steamBuyUsd ?? cand.m?.steamUsd ?? cand.s) || 0;
+    const score = Number(cand.m2) || 0;
+    if (p <= 0 || score < 0.7) continue;
+    if (p < 15) small.push(cand);
+    else if (p < 80) mid.push(cand);
+    else large.push(cand);
+  }
+  const byM2 = (a, b) => (Number(b.m2) || 0) - (Number(a.m2) || 0);
+  small.sort(byM2);
+  mid.sort(byM2);
+  large.sort(byM2);
+  return [...small.slice(0, 22), ...mid.slice(0, 22), ...large.slice(0, 16)];
+}
+
 /**
  * Runs ALL 10 Stress Scenarios + Calibrated 500-Trial Correlated Student-t Monte Carlo!
  */
 export function evaluateV14RiskSuite(plan, fallbackExitPool = [], opts = {}) {
+  const compactFallback = selectCompactFallbackExits(fallbackExitPool);
   const scenarios = {};
   const scenarioList = [];
   for (const sc of STRESS_SCENARIOS) {
-    const res = simulateStressScenario(plan, sc, fallbackExitPool, opts);
+    const res = simulateStressScenario(plan, sc, compactFallback, opts);
     scenarios[sc.id] = res;
     scenarioList.push(res);
   }

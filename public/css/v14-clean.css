@@ -1,34 +1,60 @@
 /* ==========================================================================
-   SPREAD V14.0 — Calm, Spacious, Zero-Clutter UI Layer
-   Philosophy: Linear / Stripe Terminal clarity, generous whitespace, calm hierarchy,
-   zero visual noise, 100% Dark & Light theme native + 390px/768px responsive.
+   SPREAD V14.0 — Modern Quantitative Terminal UI & 60fps Performance Layer
+   Ground-up cohesive dark/light surfaces, Master-Detail Strategy Studio,
+   all precision controls visibly docked, zero scroll-blocking repaints.
    ========================================================================== */
 
 :root {
-  --bg-void: #090b10;
-  --bg-surface: #11151d;
-  --bg-elevated: #171d28;
-  --bg-inset: #0c0f15;
-  --bg-glass: rgba(13, 17, 24, 0.9);
-  --border-hair: rgba(255, 255, 255, 0.07);
-  --border-med: rgba(255, 255, 255, 0.12);
-  --border-strong: rgba(255, 255, 255, 0.2);
-  --radius-sm: 8px;
-  --radius-md: 12px;
+  --bg-void: #080b11;
+  --bg-header-solid: rgba(11, 15, 23, 0.98);
+  --bg-surface: #0f141e;
+  --bg-elevated: #151c2a;
+  --bg-inset: #0a0e16;
+  --bg-glass: rgba(11, 15, 23, 0.98);
+  --border-hair: rgba(255, 255, 255, 0.075);
+  --border-med: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --radius-xs: 6px;
+  --radius-sm: 9px;
+  --radius-md: 13px;
   --radius-lg: 16px;
 }
 
 [data-theme='light'] {
-  --bg-void: #f5f6f8;
+  --bg-void: #f3f5f9;
+  --bg-header-solid: rgba(255, 255, 255, 0.98);
   --bg-surface: #ffffff;
-  --bg-elevated: #f8f9fb;
-  --bg-inset: #f1f3f6;
-  --bg-glass: rgba(255, 255, 255, 0.92);
-  --border-hair: rgba(15, 23, 42, 0.08);
-  --border-med: rgba(15, 23, 42, 0.14);
+  --bg-elevated: #f7f9fc;
+  --bg-inset: #eff3f8;
+  --bg-glass: rgba(255, 255, 255, 0.98);
+  --border-hair: rgba(15, 23, 42, 0.085);
+  --border-med: rgba(15, 23, 42, 0.15);
+  --border-strong: rgba(15, 23, 42, 0.24);
 }
 
-/* Remove decorative corner brackets that visually clutter every panel */
+/* ========================================================================== */
+/* 60FPS PERFORMANCE CLEANUP — Eliminate full-viewport grid & blur repaints   */
+/* ========================================================================== */
+body {
+  background-image: none !important;
+  background-color: var(--bg-void);
+}
+
+.app-main::before {
+  display: none !important;
+}
+
+.app-header {
+  background: var(--bg-header-solid) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
+}
+
+[data-theme='light'] .app-header {
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+}
+
 .panel-corner::before,
 .panel-corner::after {
   display: none !important;
@@ -36,15 +62,21 @@
 
 .panel {
   border-radius: var(--radius-md);
+  background: var(--bg-surface);
   background-image: none;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 8px 24px rgba(0, 0, 0, 0.12);
+  border: 1px solid var(--border-hair);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 8px 24px rgba(0, 0, 0, 0.1);
 }
 
-/* Calmer, quieter ticker tape */
+[data-theme='light'] .panel {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.05);
+}
+
+/* Calmer Ticker & Header Rhythm */
 .ticker-bar {
   height: 28px;
   font-size: 11px;
-  opacity: 0.9;
+  background: var(--bg-inset);
 }
 
 .ticker-label {
@@ -53,7 +85,6 @@
   color: var(--text-secondary);
 }
 
-/* Slimmer, calmer sticky header */
 .header-inner {
   padding: 9px 20px 0;
 }
@@ -68,40 +99,45 @@
   opacity: 0.85;
 }
 
-/* More breathable workspace vertical rhythm */
 .app-main {
-  padding: 20px 20px 44px;
+  padding: 18px 20px 44px;
 }
 
 .view-panel {
-  gap: 20px;
+  gap: 18px;
 }
 
-/* Compact 1-Line Welcome & Tutorial Ribbon (replaces bulky 150px onboarding box) */
+/* ========================================================================== */
+/* FIX: COMPACT 44PX WELCOME & INTERACTIVE TUTORIAL RIBBON (Explicit Row!)    */
+/* ========================================================================== */
 .onboarding-card.onboarding-slim {
-  padding: 9px 16px;
+  padding: 9px 16px !important;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-med);
+  border-left: 3px solid var(--gold);
   background: var(--bg-surface);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  flex-wrap: nowrap;
+  min-height: 0 !important;
+  height: auto !important;
 }
 
 .onboarding-slim-left {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 10px;
-  flex: 1 1 340px;
-  flex-wrap: nowrap;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .onboarding-slim .onboarding-pitch {
   margin: 0;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-secondary);
   line-height: 1.35;
   white-space: nowrap;
@@ -116,20 +152,31 @@
   flex-shrink: 0;
 }
 
-/* Calm, Spacious Hero Command Strip */
+/* ========================================================================== */
+/* HERO COMMAND DECK (Budget + 4 Live KPI Pillars + Actions)                  */
+/* ========================================================================== */
 .calc-hero-strip {
-  padding: 20px 22px;
-  gap: 22px;
+  padding: 18px 22px;
+  gap: 20px;
+  border-top: 2px solid var(--gold-border);
+  grid-template-columns: 248px minmax(0, 1fr) 216px;
 }
 
 .capital-box {
-  min-width: 230px;
+  min-width: 0;
 }
 
 .capital-box .input {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   padding: 9px 12px 9px 28px;
+  background: var(--bg-inset);
+  border-color: var(--border-med);
+}
+
+.capital-box .input:focus {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold-soft);
 }
 
 .presets-row {
@@ -139,21 +186,31 @@
 
 .preset-chip {
   font-size: 11px;
+  font-weight: 600;
   padding: 3px 8px;
   border-radius: 6px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hair);
+}
+
+.preset-chip.is-active {
+  background: var(--gold-soft);
+  border-color: var(--gold-border);
+  color: var(--gold);
 }
 
 .hero-metrics-grid {
-  gap: 18px;
+  gap: 16px;
   padding: 0 20px;
 }
 
 .metric-cell-label {
   font-size: 10.5px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-transform: none;
   font-family: var(--font-sans);
   font-weight: 500;
+  color: var(--text-muted);
 }
 
 .metric-cell-val {
@@ -162,10 +219,11 @@
 }
 
 /* ========================================================================== */
-/* UNIFIED SPREAD V14 INTELLIGENCE STUDIO (Calm 2-Tier Selector + 1 Plan)     */
+/* SPREAD V14 STRATEGY COMMAND STUDIO (Control Dock + Master-Detail Layout)   */
 /* ========================================================================== */
 .advisor-panel.v14-clean-panel {
   overflow: visible;
+  border-color: var(--border-med);
 }
 
 .v14-panel-head {
@@ -174,7 +232,7 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 16px 22px;
+  padding: 15px 20px;
   border-bottom: 1px solid var(--border-hair);
 }
 
@@ -182,12 +240,13 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
 }
 
 .v14-head-title-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -199,22 +258,70 @@
   letter-spacing: -0.01em;
 }
 
-.v14-head-controls {
+.v14-head-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
+}
+
+/* Always-Visible Precision Filter & Basket Control Dock */
+.v14-control-dock {
+  background: var(--bg-inset);
+  border-bottom: 1px solid var(--border-hair);
+  padding: 11px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.v14-dock-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v14-dock-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-med);
+  background: var(--bg-surface);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.v14-dock-select .advisor-mini-sel {
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.v14-dock-select .advisor-mini-sel option {
+  background: var(--bg-surface);
+  color: var(--text-primary);
 }
 
 .v14-check-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
-  border-radius: 999px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-xs);
   border: 1px solid var(--border-hair);
-  background: var(--bg-inset);
+  background: var(--bg-surface);
   font-size: 11.5px;
+  font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
   user-select: none;
@@ -232,29 +339,52 @@
   accent-color: var(--mint);
 }
 
-/* Override older .v14-studio spacing to be ultra-clean */
+.v14-dock-split-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hair);
+}
+
+.v14-dock-split-row .basket-selectors {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v14-dock-split-row .basket-selectors.hidden {
+  display: none !important;
+}
+
+/* Studio Body */
 .v14-studio {
-  padding: 20px 22px 22px;
-  gap: 18px;
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   border-bottom: none;
 }
 
-/* Calm 1-line status strip */
 .v14-status-line {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-muted);
+  padding: 0 2px;
 }
 
 .v14-status-left,
 .v14-status-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -267,63 +397,82 @@
   margin-right: 5px;
 }
 
-/* Primary 4 Core Strategy Mode Tabs (Calm, Zero Badge Clutter!) */
+/* Master-Detail 2-Column Studio Grid (Left Rail + Right Blueprint) */
+.v14-master-detail {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
 .v14-mode-strip {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hair);
+  border-radius: var(--radius-md);
+  padding: 12px;
+}
+
+.v14-rail-heading {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding: 0 4px 2px;
 }
 
 .v14-core-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
 .v14-mode-tab {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 13px 15px;
-  border-radius: var(--radius-md);
+  align-items: stretch;
+  gap: 5px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-hair);
-  background: var(--bg-inset);
+  border-left: 3px solid transparent;
+  background: var(--bg-surface);
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
   min-width: 0;
-  transition: border-color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
 }
 
 .v14-mode-tab:hover:not(.is-empty) {
-  border-color: var(--border-strong);
+  border-color: var(--border-med);
   background: var(--bg-elevated);
 }
 
 .v14-mode-tab.is-selected {
   border-color: var(--mint-border);
-  background: linear-gradient(180deg, rgba(16, 217, 129, 0.09), var(--bg-elevated) 85%);
-  box-shadow: 0 0 0 1px var(--mint-border);
+  border-left-color: var(--mint);
+  background: linear-gradient(90deg, rgba(16, 217, 129, 0.11), var(--bg-elevated) 78%);
 }
 
 .v14-mode-tab.is-empty {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: default;
 }
 
-.v14-mode-label {
+.v14-mode-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
   gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
 }
 
-.v14-mode-tab.is-selected .v14-mode-label {
+.v14-mode-name {
+  font-size: 12.5px;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -331,46 +480,52 @@
   font-size: 10px;
   font-weight: 600;
   color: var(--mint);
+  background: var(--mint-soft);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.v14-mode-bottom {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .v14-mode-profit {
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--mint);
   line-height: 1.2;
 }
 
 .v14-mode-profit small {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  opacity: 0.82;
+  opacity: 0.85;
 }
 
 .v14-mode-sub {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-muted);
 }
 
-/* Expandable Row for the Other 8 Specialized Profiles */
-.v14-more-toggle-row {
+/* Expandable 8 Specialized Strategies inside Rail */
+.v14-more-toggle-btn {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.v14-more-toggle-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border-hair);
+  gap: 8px;
+  padding: 8px 10px;
+  margin-top: 2px;
+  border-radius: var(--radius-xs);
+  border: 1px dashed var(--border-med);
   background: transparent;
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 600;
   cursor: pointer;
   transition: color var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast);
 }
@@ -378,15 +533,15 @@
 .v14-more-toggle-btn:hover,
 .v14-more-toggle-btn.is-open {
   color: var(--text-primary);
-  border-color: var(--border-med);
-  background: var(--bg-inset);
+  border-color: var(--gold-border);
+  background: var(--bg-surface);
 }
 
 .v14-extra-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  padding-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 2px;
 }
 
 .v14-extra-chip {
@@ -394,12 +549,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
   border: 1px solid var(--border-hair);
-  background: var(--bg-inset);
+  border-left: 3px solid transparent;
+  background: var(--bg-surface);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11.5px;
   text-align: left;
   cursor: pointer;
   min-width: 0;
@@ -414,6 +570,7 @@
 
 .v14-extra-chip.is-selected {
   border-color: var(--gold-border);
+  border-left-color: var(--gold);
   background: var(--gold-soft);
   color: var(--text-primary);
 }
@@ -436,24 +593,33 @@
   flex-shrink: 0;
 }
 
-/* Main Clean Blueprint Card */
+/* Right Stage: Elevated Active Strategy Blueprint */
 .v14-blueprint-box {
   padding: 20px 22px;
-  gap: 18px;
+  gap: 16px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-med);
+  border-top: 2px solid var(--mint-border);
   background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
 }
 
 .v14-bp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--border-hair);
-  align-items: center;
 }
 
 .v14-bp-heading {
-  font-size: 16px;
-  margin: 0 0 4px;
+  font-size: 16.5px;
+  font-weight: 700;
+  margin: 0;
+  color: var(--text-primary);
 }
 
 .v14-bp-subtitle {
@@ -462,16 +628,28 @@
   margin: 0;
 }
 
+.v14-bp-profit-col {
+  text-align: right;
+}
+
 .v14-bp-profit-big {
-  font-size: 26px;
+  font-size: 27px;
+  font-weight: 700;
   letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.v14-bp-profit-big small {
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 0.85;
 }
 
 .v14-verify-inline {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   padding: 3px 9px;
   border-radius: 999px;
@@ -492,53 +670,61 @@
   background: var(--amber-soft);
 }
 
-/* Calm 4-Cell Summary Strip (instead of 6 cramped boxes) */
+/* 4-Cell Summary Strip */
 .v14-kpi-strip.is-4col {
+  display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .v14-kpi-cell {
-  padding: 11px 14px;
+  padding: 10px 13px;
   border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hair);
   background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .v14-kpi-cell span {
-  font-size: 11px;
+  font-size: 10.5px;
+  color: var(--text-muted);
 }
 
 .v14-kpi-cell strong {
   font-size: 14px;
-  margin-top: 2px;
   white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
   line-height: 1.25;
 }
 
-/* Clean, Uncluttered Item Rows inside Blueprint */
+/* Clean Side-by-Side Execution Columns */
 .v14-blueprint-box .basket-grid-2col {
-  gap: 14px;
+  gap: 12px;
 }
 
 .v14-blueprint-box .basket-col-box {
   background: var(--bg-surface);
   border: 1px solid var(--border-hair);
   border-radius: var(--radius-sm);
-  padding: 13px 14px;
-  gap: 10px;
+  padding: 12px 14px;
+  gap: 8px;
 }
 
 .v14-blueprint-box .basket-col-head {
   font-size: 12px;
-  padding-bottom: 9px;
+  font-weight: 700;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--border-hair);
 }
 
 .v14-clean-row {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 8px 6px;
+  gap: 10px;
+  padding: 7px 6px;
   border-radius: var(--radius-xs);
   transition: background var(--transition-fast);
 }
@@ -548,9 +734,9 @@
 }
 
 .v14-clean-thumb {
-  width: 44px;
-  height: 32px;
-  flex: 0 0 44px;
+  width: 46px;
+  height: 34px;
+  flex: 0 0 46px;
   border-radius: 6px;
   background: var(--bg-inset);
   border: 1px solid var(--border-hair);
@@ -573,7 +759,7 @@
 }
 
 .v14-clean-name {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-primary);
   white-space: nowrap;
@@ -582,12 +768,12 @@
 }
 
 .v14-clean-price {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-secondary);
   margin-top: 2px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
@@ -598,7 +784,7 @@
   flex-shrink: 0;
 }
 
-/* Unified Tabbed Deep Analytics Drawer (Single Calm Accordion!) */
+/* Unified Tabbed Deep Analytics Drawer */
 .v14-analytics-drawer {
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-hair);
@@ -607,8 +793,8 @@
 }
 
 .v14-analytics-drawer > summary {
-  padding: 11px 14px;
-  font-size: 12.5px;
+  padding: 10px 14px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-secondary);
   cursor: pointer;
@@ -658,19 +844,21 @@
   color: var(--mint);
 }
 
-/* Clear Section Dividers Between Studio, Trade Desk & Secondary Tools */
+/* ========================================================================== */
+/* ACTIVE TRADE DESK POLISH                                                   */
+/* ========================================================================== */
 .v14-section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 2px 2px 0;
+  padding: 4px 2px 0;
 }
 
 .v14-section-heading h3 {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--text-primary);
   display: flex;
@@ -684,47 +872,86 @@
   color: var(--text-muted);
 }
 
-/* Collapsible Secondary Tools (Charts/FX/12-Cycle & Classic Legacy Tools) */
-.v14-collapsible-panel {
+.legs-grid > .leg-card:first-child {
+  border-top: 2px solid var(--mint-border);
+}
+
+.legs-grid > .leg-card:last-child {
+  border-top: 2px solid var(--gold-border);
+}
+
+/* ========================================================================== */
+/* VISIBLE BOTTOM WORKSPACE ANALYTICS & CLASSIC WORKBENCH DOCK                */
+/* ========================================================================== */
+.v14-bottom-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.v14-bottom-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-hair);
   background: var(--bg-surface);
-  overflow: hidden;
 }
 
-.v14-collapsible-panel > summary {
-  padding: 14px 20px;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  cursor: pointer;
-  list-style: none;
-  display: flex;
+.v14-bottom-tab {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  transition: color var(--transition-fast), background var(--transition-fast);
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
 }
 
-.v14-collapsible-panel > summary::-webkit-details-marker {
-  display: none;
-}
-
-.v14-collapsible-panel > summary:hover,
-.v14-collapsible-panel[open] > summary {
+.v14-bottom-tab:hover {
   color: var(--text-primary);
   background: var(--bg-elevated);
 }
 
-.v14-collapsible-panel[open] > summary {
-  border-bottom: 1px solid var(--border-hair);
+.v14-bottom-tab.is-active {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border-color: var(--gold-border);
+  box-shadow: inset 0 -2px 0 var(--gold);
 }
 
-.v14-collapsible-content {
-  padding: 16px 18px 18px;
+.v14-bottom-tab-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.v14-bottom-pane {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.v14-bottom-pane.hidden {
+  display: none !important;
+}
+
+.v14-classic-box {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .v14-chevron {
@@ -733,18 +960,42 @@
   transition: transform var(--transition-fast);
 }
 
-.v14-collapsible-panel[open] > summary .v14-chevron,
 .v14-analytics-drawer[open] > summary .v14-chevron {
   transform: rotate(180deg);
 }
 
-/* Responsive Breakpoints (Tablet 768px & Mobile 390px) */
-@media (max-width: 1024px) {
-  .v14-core-grid,
-  .v14-extra-grid {
+/* ========================================================================== */
+/* RESPONSIVE BREAKPOINTS (1120px, Tablet 768px & Mobile 390px)               */
+/* ========================================================================== */
+@media (max-width: 1160px) {
+  .calc-hero-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .hero-metrics-grid {
+    border-left: none;
+    border-right: none;
+    border-top: 1px solid var(--border-hair);
+    border-bottom: 1px solid var(--border-hair);
+    padding: 14px 0;
+  }
+
+  .v14-master-detail {
+    grid-template-columns: 1fr;
+  }
+
+  .v14-core-grid {
+    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .v14-extra-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
   .v14-kpi-strip.is-4col {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -752,8 +1003,9 @@
 
 @media (max-width: 768px) {
   .v14-panel-head,
+  .v14-control-dock,
   .v14-studio {
-    padding: 14px;
+    padding: 13px 14px;
   }
 
   .v14-blueprint-box {
@@ -763,74 +1015,65 @@
   .v14-bp-profit-big {
     font-size: 22px;
   }
+
+  .onboarding-card.onboarding-slim {
+    flex-wrap: wrap;
+    padding: 10px 12px !important;
+  }
+
+  .onboarding-slim .onboarding-pitch {
+    white-space: normal;
+  }
+
+  .v14-bottom-tabs {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .v14-bottom-tab {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
 }
 
-@media (max-width: 520px) {
+@media (max-width: 560px) {
+  .onboarding-card.onboarding-slim {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  .onboarding-slim-left {
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+  }
+
+  .onboarding-slim-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
   .v14-core-grid,
   .v14-extra-grid {
     grid-template-columns: 1fr;
-  }
-
-  .v14-mode-tab {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding: 11px 13px;
-  }
-
-  .v14-mode-label {
-    width: auto;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-  }
-
-  .v14-mode-sub {
-    display: none;
   }
 
   .v14-bp-profit-col {
     text-align: left;
   }
 
-  .onboarding-card.onboarding-slim {
-    padding: 10px 12px;
+  .v14-dock-select,
+  .v14-check-pill {
+    width: 100%;
+    justify-content: space-between;
   }
 
-  .onboarding-slim-left {
+  .v14-clean-row {
     flex-wrap: wrap;
   }
 
-  .onboarding-slim .onboarding-pitch {
-    white-space: normal;
+  .v14-clean-links {
+    width: 100%;
+    justify-content: flex-end;
   }
-}
-
-/* ========================================================================== */
-/* Polished SPREAD V14 Guided Tutorial Popover & Spotlight                    */
-/* ========================================================================== */
-.tour-spotlight-ring {
-  border-radius: 12px !important;
-  border: 2px solid var(--mint) !important;
-  box-shadow: 0 0 0 4px rgba(16, 217, 129, 0.16) !important;
-}
-
-.tour-popover {
-  border-radius: 14px !important;
-  padding: 18px 20px !important;
-  background: var(--bg-surface) !important;
-  border: 1px solid var(--border-strong) !important;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.52) !important;
-}
-
-.tour-pop-title {
-  font-size: 15.5px !important;
-  margin: 10px 0 6px !important;
-  letter-spacing: -0.01em;
-}
-
-.tour-pop-body {
-  font-size: 13px !important;
-  line-height: 1.55 !important;
-  color: var(--text-secondary) !important;
 }

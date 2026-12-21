@@ -431,31 +431,107 @@
         </div>
       </div>
 
-      <!-- Clean Unified SPREAD V14 Strategy Studio -->
+      <!-- Unified SPREAD V14 Strategy Command Studio (Master-Detail + All Precision Controls Visible!) -->
       <div class="panel advisor-panel v14-clean-panel">
         <div class="v14-panel-head">
           <div class="v14-head-left">
             <div class="v14-head-title-row">
               <h3 class="v14-head-title" data-i18n="adv.title">⚡ Smart Capital Strategy Advisor</h3>
-              <span id="advisorTierBadge" class="pill pill-muted">Growth Budget</span>
-              <span id="advisorFilterStatus" class="hidden"></span>
+              <span id="advisorTierBadge" class="pill pill-gold">Growth Budget</span>
+              <span id="advisorFilterStatus" class="pill pill-muted"></span>
             </div>
             <p id="advisorTierAdvice" class="panel-subtitle" style="margin: 0;"></p>
           </div>
-          <div class="v14-head-controls">
+          <div class="v14-head-actions">
+            <button id="openFilterGuideBtn" type="button" class="btn btn-sm btn-guide-pill" data-i18n="adv.howFilters">
+              ⓘ Filter Guide
+            </button>
+            <a href="/scanner" class="btn btn-sm btn-ghost" data-tab="scanner" data-i18n="adv.allItems"
+              style="text-decoration: none;">
+              All 6,000+ Items →
+            </a>
+          </div>
+        </div>
+
+        <!-- Always-Visible Precision Filter & Basket Control Dock (Zero Hidden Features!) -->
+        <div class="v14-control-dock" aria-label="Strategy Filters & Basket Controls">
+          <div class="v14-dock-group">
+            <label class="v14-dock-select" data-i18n-title="tip.maxQty" title="Maximum units to purchase in Step 1">
+              <span data-i18n="adv.maxQty">Max Items:</span>
+              <select id="advisorMaxQtySelect" class="advisor-mini-sel num">
+                <option value="0" data-i18n="adv.auto">Auto</option>
+                <option value="5">≤ 5</option>
+                <option value="10">≤ 10</option>
+                <option value="25">≤ 25</option>
+                <option value="50">≤ 50</option>
+                <option value="150">≤ 150</option>
+              </select>
+            </label>
+
+            <label class="v14-dock-select" data-i18n-title="tip.speed" title="How fast recommended skins sell in real trading">
+              <span data-i18n="adv.speed">Sell Speed:</span>
+              <select id="advisorSpeedSelect" class="advisor-mini-sel">
+                <option value="ULTRA" data-i18n="adv.speed.ULTRA">Sells Instantly</option>
+                <option value="FAST" selected data-i18n="adv.speed.FAST">Fast Sellers</option>
+                <option value="MODERATE" data-i18n="adv.speed.MODERATE">All (Incl. Slower)</option>
+              </select>
+            </label>
+
             <label class="v14-check-pill" data-i18n-title="adv.cleanPool.tip"
               title="Automatically hides hard-to-sell StatTrak™, Souvenir &amp; low-demand collector capsules">
               <input id="advisorCleanToggle" type="checkbox" checked />
               <span data-i18n="adv.cleanPool">Hide Rare/Dead Skins</span>
             </label>
+
             <label class="v14-check-pill">
               <input type="checkbox" id="steamEvidenceOnly" />
               <span data-i18n="adv.steamEvidence">Require Steam sales and listings</span>
             </label>
-            <a href="/scanner" class="btn btn-sm btn-ghost" data-tab="scanner" data-i18n="adv.allItems"
-              style="text-decoration: none;">
-              All 6,000+ Items →
-            </a>
+          </div>
+
+          <div class="v14-dock-split-row">
+            <div class="basket-toggle-wrap">
+              <label class="basket-switch" data-i18n-title="split.toggle.tip"
+                title="Customize exact Step 1 buy variety and Step 2 cashout skin split counts.">
+                <input id="splitModeToggle" type="checkbox" />
+                <span class="basket-switch-track"></span>
+                <span class="basket-switch-label" data-i18n="split.toggle">🔀 Multi-Item Split Mode</span>
+              </label>
+              <span class="tip-badge" tabindex="0" data-i18n-tip="split.toggle.tip"
+                data-tip="Splits large budgets across multiple buy &amp; parallel cashout skins instead of dumping 30x of a single skin — faster sells, less slippage &amp; lower 7D risk.">?</span>
+              <button id="splitModeAgentPill" type="button" class="mode-agent-pill hidden"
+                data-i18n-title="tip.modeVerdict" title="Compare single and basket plans"></button>
+            </div>
+
+            <div id="splitModeSelectors" class="basket-selectors hidden">
+              <label class="v14-dock-select">
+                <span data-i18n="split.buyLbl">Step 1 Buy Items:</span>
+                <select id="splitBuyCountSelect" class="advisor-mini-sel">
+                  <option value="0" data-i18n="split.auto">Auto (Agent)</option>
+                  <option value="1" data-i18n="split.item1">1 Item</option>
+                  <option value="2" data-i18n="split.item2">2 Items</option>
+                  <option value="3" data-i18n="split.item3">3 Items</option>
+                  <option value="4" data-i18n="split.item4">4 Items</option>
+                  <option value="5" data-i18n="split.item5">5 Items</option>
+                </select>
+              </label>
+              <label class="v14-dock-select">
+                <span data-i18n="split.sellLbl">Step 2 Sell Items:</span>
+                <select id="splitSellCountSelect" class="advisor-mini-sel">
+                  <option value="0" data-i18n="split.auto">Auto (Agent)</option>
+                  <option value="1" data-i18n="split.item1">1 Item</option>
+                  <option value="2" data-i18n="split.item2">2 Items</option>
+                  <option value="3" data-i18n="split.item3">3 Items</option>
+                  <option value="4" data-i18n="split.item4">4 Items</option>
+                  <option value="5" data-i18n="split.item5">5 Items</option>
+                  <option value="6" data-i18n="split.item6">6 Items</option>
+                  <option value="7" data-i18n="split.item7">7 Items</option>
+                  <option value="8" data-i18n="split.item8">8 Items</option>
+                  <option value="9" data-i18n="split.item9">9 Items</option>
+                  <option value="10" data-i18n="split.item10">10 Items</option>
+                </select>
+              </label>
+            </div>
           </div>
         </div>
 
@@ -678,13 +754,22 @@
         </div>
       </div>
 
-      <!-- Collapsible Secondary Tools: FX Converter, 12-Cycle Compound Charts & Table -->
-      <details id="analyticsChartsDrawer" class="v14-collapsible-panel">
-        <summary>
-          <span>📈 <span data-i18n="chart.compTitle">12-Cycle Compound Capital Curve (168 Days)</span> &amp; <span data-i18n="fx.badge">LIVE FX CONVERTER</span></span>
-          <span class="v14-chevron">▾</span>
-        </summary>
-        <div class="v14-collapsible-content">
+      <!-- Visible Workspace Analytics & Classic Workbench Switcher -->
+      <div id="workspaceBottomDock" class="v14-bottom-dock">
+        <div class="v14-bottom-tabs" role="tablist" aria-label="Workspace Analytics">
+          <button type="button" class="v14-bottom-tab is-active" role="tab" aria-selected="true" data-bottom-tab="charts">
+            <span>📈</span>
+            <span data-i18n="chart.compTitle">12-Cycle Compound Capital Curve (168 Days)</span>
+            <span class="v14-bottom-tab-pill" data-i18n="fx.badge">LIVE FX CONVERTER</span>
+          </button>
+          <button type="button" class="v14-bottom-tab" role="tab" aria-selected="false" data-bottom-tab="classic">
+            <span>🧮</span>
+            <span data-i18n="adv.classicTab">Classic Single / Basket Comparison &amp; Portfolio Scan</span>
+          </button>
+        </div>
+
+        <!-- Pane 1 (Default Visible!): FX Converter, 12-Cycle Compound Charts, Heatmap & Table -->
+        <div id="analyticsChartsDrawer" class="v14-bottom-pane">
           <!-- Inline Live 4-Currency FX Converter -->
           <div class="panel fx-bar">
             <div class="fx-inline-group">
@@ -774,116 +859,39 @@
             </div>
           </div>
         </div>
-      </details>
 
-      <!-- Collapsible Classic / Legacy Advanced Tools (Zero clutter by default, 100% preserved!) -->
-      <details id="classicToolsDrawer" class="v14-collapsible-panel">
-        <summary>
-          <span>⚙️ <span data-i18n="adv.howFilters">Filter Guide</span> &amp; Classic Advanced Controls (Single / Basket Split)</span>
-          <span class="v14-chevron">▾</span>
-        </summary>
-        <div class="v14-collapsible-content">
-          <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">
-            <button id="openFilterGuideBtn" type="button" class="btn btn-sm btn-guide-pill" data-i18n="adv.howFilters">
-              ⓘ Filter Guide
-            </button>
-          </div>
-          <div class="advisor-toolbar">
-            <div class="seg-group" role="group" aria-label="Strategy Mode">
-              <button type="button" class="seg-btn is-active" data-adv-style="ALL" data-i18n="adv.style.ALL">Best
-                Mix</button>
-              <button type="button" class="seg-btn" data-adv-style="LOW_QTY" data-i18n="adv.style.LOW_QTY">Few Items
-                (≤10)</button>
-              <button type="button" class="seg-btn" data-adv-style="FAST" data-i18n="adv.style.FAST">Fastest Cash</button>
-              <button type="button" class="seg-btn" data-adv-style="CASES" data-i18n="adv.style.CASES">Cases Only</button>
-              <button type="button" class="seg-btn" data-adv-style="PATIENT" data-i18n="adv.style.PATIENT">High Profit /
-                Knives</button>
+        <!-- Pane 2 (On-Demand — Zero Startup Lag!): Classic Single/Basket Engine & Portfolio Scan -->
+        <div id="classicToolsDrawer" class="v14-bottom-pane hidden">
+          <div class="panel v14-classic-box">
+            <div class="advisor-toolbar">
+              <div class="seg-group" role="group" aria-label="Classic Strategy Mode">
+                <button type="button" class="seg-btn is-active" data-adv-style="ALL" data-i18n="adv.style.ALL">Best
+                  Mix</button>
+                <button type="button" class="seg-btn" data-adv-style="LOW_QTY" data-i18n="adv.style.LOW_QTY">Few Items
+                  (≤10)</button>
+                <button type="button" class="seg-btn" data-adv-style="FAST" data-i18n="adv.style.FAST">Fastest Cash</button>
+                <button type="button" class="seg-btn" data-adv-style="CASES" data-i18n="adv.style.CASES">Cases Only</button>
+                <button type="button" class="seg-btn" data-adv-style="PATIENT" data-i18n="adv.style.PATIENT">High Profit /
+                  Knives</button>
+              </div>
             </div>
 
-            <div class="advisor-controls-right">
-              <label class="fee-chip" data-i18n-title="tip.maxQty" title="Maximum units to purchase in Step 1">
-                <span data-i18n="adv.maxQty">Max Items:</span>
-                <select id="advisorMaxQtySelect" class="advisor-mini-sel num">
-                  <option value="0" data-i18n="adv.auto">Auto</option>
-                  <option value="5">≤ 5</option>
-                  <option value="10">≤ 10</option>
-                  <option value="25">≤ 25</option>
-                  <option value="50">≤ 50</option>
-                  <option value="150">≤ 150</option>
-                </select>
-              </label>
+            <section id="portfolioScan" aria-live="polite"></section>
 
-              <label class="fee-chip" data-i18n-title="tip.speed" title="How fast recommended skins sell in real trading">
-                <span data-i18n="adv.speed">Sell Speed:</span>
-                <select id="advisorSpeedSelect" class="advisor-mini-sel">
-                  <option value="ULTRA" data-i18n="adv.speed.ULTRA">Sells Instantly</option>
-                  <option value="FAST" selected data-i18n="adv.speed.FAST">Fast Sellers</option>
-                  <option value="MODERATE" data-i18n="adv.speed.MODERATE">All (Incl. Slower)</option>
-                </select>
-              </label>
-            </div>
-          </div>
-
-          <section id="portfolioScan" aria-live="polite"></section>
-
-          <div class="basket-control-bar">
-            <div class="basket-toggle-wrap">
-              <label class="basket-switch" data-i18n-title="split.toggle.tip"
-                title="Splits large budgets across multiple buy &amp; parallel cashout skins instead of dumping 30x of a single skin.">
-                <input id="splitModeToggle" type="checkbox" />
-                <span class="basket-switch-track"></span>
-                <span class="basket-switch-label" data-i18n="split.toggle">🔀 Multi-Item Split Mode</span>
-              </label>
-              <span class="tip-badge" tabindex="0" data-i18n-tip="split.toggle.tip"
-                data-tip="Splits large budgets across multiple buy &amp; parallel cashout skins instead of dumping 30x of a single skin — faster sells, less slippage &amp; lower 7D risk.">?</span>
-              <button id="splitModeAgentPill" type="button" class="mode-agent-pill hidden"
-                data-i18n-title="tip.modeVerdict" title="Compare single and basket plans"></button>
-            </div>
-
-            <div id="splitModeSelectors" class="basket-selectors hidden">
-              <label class="fee-chip">
-                <span data-i18n="split.buyLbl">Step 1 Buy Items:</span>
-                <select id="splitBuyCountSelect" class="advisor-mini-sel">
-                  <option value="0" data-i18n="split.auto">Auto (Agent)</option>
-                  <option value="1" data-i18n="split.item1">1 Item</option>
-                  <option value="2" data-i18n="split.item2">2 Items</option>
-                  <option value="3" data-i18n="split.item3">3 Items</option>
-                  <option value="4" data-i18n="split.item4">4 Items</option>
-                  <option value="5" data-i18n="split.item5">5 Items</option>
-                </select>
-              </label>
-              <label class="fee-chip">
-                <span data-i18n="split.sellLbl">Step 2 Sell Items:</span>
-                <select id="splitSellCountSelect" class="advisor-mini-sel">
-                  <option value="0" data-i18n="split.auto">Auto (Agent)</option>
-                  <option value="1" data-i18n="split.item1">1 Item</option>
-                  <option value="2" data-i18n="split.item2">2 Items</option>
-                  <option value="3" data-i18n="split.item3">3 Items</option>
-                  <option value="4" data-i18n="split.item4">4 Items</option>
-                  <option value="5" data-i18n="split.item5">5 Items</option>
-                  <option value="6" data-i18n="split.item6">6 Items</option>
-                  <option value="7" data-i18n="split.item7">7 Items</option>
-                  <option value="8" data-i18n="split.item8">8 Items</option>
-                  <option value="9" data-i18n="split.item9">9 Items</option>
-                  <option value="10" data-i18n="split.item10">10 Items</option>
-                </select>
-              </label>
-            </div>
-          </div>
-
-          <div class="advisor-body">
-            <div id="basketBlueprintPanel" class="basket-blueprint hidden"></div>
-            <div id="spreadAgentCard" class="spread-agent-card hidden"></div>
-            <div id="advisorDiagnosticsHost" class="diagnostics-stack"></div>
-            <div id="advisorStrategiesGrid" class="strategies-grid"></div>
-            <div class="split-plan-box">
-              <strong style="font-size: 12px; color: var(--text-secondary);" data-i18n="adv.splitTitle">Recommended
-                Capital Allocation Plan</strong>
-              <div id="advisorSplitPlan"></div>
+            <div class="advisor-body">
+              <div id="basketBlueprintPanel" class="basket-blueprint hidden"></div>
+              <div id="spreadAgentCard" class="spread-agent-card hidden"></div>
+              <div id="advisorDiagnosticsHost" class="diagnostics-stack"></div>
+              <div id="advisorStrategiesGrid" class="strategies-grid"></div>
+              <div class="split-plan-box">
+                <strong style="font-size: 12px; color: var(--text-secondary);" data-i18n="adv.splitTitle">Recommended
+                  Capital Allocation Plan</strong>
+                <div id="advisorSplitPlan"></div>
+              </div>
             </div>
           </div>
         </div>
-      </details>
+      </div>
     </section>
 
     <!-- ================================================================= -->

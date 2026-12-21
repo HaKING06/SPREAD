@@ -36,6 +36,7 @@ class SpreadApp {
     this.items = [];
     this.itemIndex = new Map();
     this.activeTab = 'calculator';
+    this.dirtyTabs = new Set(['calculator', 'scanner', 'tracker', 'academy', 'about']);
     this.latestMetrics = null;
 
     this.views = {};
@@ -85,10 +86,17 @@ class SpreadApp {
 
   saveSettings() {
     Vault.saveSettings(this.settings);
+    this.dirtyTabs.add('calculator');
+    this.dirtyTabs.add('scanner');
   }
 
   saveCycles() {
     Vault.saveCycles(this.cycles);
+    this.dirtyTabs.add('tracker');
+    const badge = document.getElementById('trackerNavBadge');
+    if (badge) {
+      badge.textContent = String(this.cycles.filter((c) => c.phase !== 'COMPLETED').length);
+    }
   }
 
   reloadFromVault() {
@@ -110,7 +118,7 @@ class SpreadApp {
   }
 
   switchTab(tabName, opts = {}) {
-    const { updateHistory = true, replaceHistory = false } = opts;
+    const { updateHistory = true, replaceHistory = false, forceRender = false } = opts;
     this.activeTab = tabName;
 
     document.querySelectorAll('[data-tab]').forEach((btn) => {
@@ -124,11 +132,14 @@ class SpreadApp {
       syncUrlForTab(tabName, replaceHistory);
     }
 
-    if (tabName === 'calculator') this.views.calculator?.render();
-    if (tabName === 'scanner') this.views.scanner?.render();
-    if (tabName === 'tracker') this.views.tracker?.render();
-    if (tabName === 'academy') this.views.academy?.render();
-    if (tabName === 'about') this.views.about?.render();
+    if (forceRender || this.dirtyTabs.has(tabName)) {
+      this.dirtyTabs.delete(tabName);
+      try {
+        this.views[tabName]?.render();
+      } catch (err) {
+        console.error(`[SPREAD] View render error (${tabName}):`, err);
+      }
+    }
   }
 
   applyItemToLeg(item, legNum, opts = {}) {
@@ -842,20 +853,22 @@ class SpreadApp {
   }
 
   renderAll() {
-    const tasks = [
-      ['ticker', () => renderLiveTicker(this)],
-      ['calculator', () => this.views.calculator?.render()],
-      ['scanner', () => this.views.scanner?.render()],
-      ['tracker', () => this.views.tracker?.render()],
-      ['academy', () => this.views.academy?.render()],
-      ['about', () => this.views.about?.render()]
-    ];
-    for (const [name, fn] of tasks) {
-      try {
-        fn();
-      } catch (err) {
-        console.error(`[SPREAD] View render error (${name}):`, err);
-      }
+    this.dirtyTabs = new Set(['calculator', 'scanner', 'tracker', 'academy', 'about']);
+    const badge = document.getElementById('trackerNavBadge');
+    if (badge) {
+      badge.textContent = String(this.cycles.filter((c) => c.phase !== 'COMPLETED').length);
+    }
+    try {
+      renderLiveTicker(this);
+    } catch (err) {
+      console.error('[SPREAD] View render error (ticker):', err);
+    }
+    const active = this.activeTab || 'calculator';
+    this.dirtyTabs.delete(active);
+    try {
+      this.views[active]?.render();
+    } catch (err) {
+      console.error(`[SPREAD] View render error (${active}):`, err);
     }
   }
 
