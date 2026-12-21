@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/assets/brand/banner.jpg" alt="SPREAD — CS2 Arbitrage Calculator & Live Spread Terminal (spread.haking.tr)" width="100%" />
 
-  <h1>SPREAD V12.4.1 — CS2 Arbitrage Terminal &amp; Quant Desk</h1>
+  <h1>SPREAD V12.5.0 — CS2 Arbitrage Terminal &amp; Quant Desk</h1>
 
   <p>
     <strong>Zero-login, open-source quantitative terminal</strong> for <strong>CSFloat &amp; Youpin898 ↔ Steam Community Market</strong> two-way CS2 arbitrage — powered by <strong>real Steam 7d/30d sales history</strong>, <strong>354+ Doppler &amp; Gamma Doppler phases</strong>, a <strong>Single vs. Basket Meta-Arbitrator</strong>, <strong>500-trial Monte Carlo CVaR</strong>, exact Valve cent math, and a 100% local SHA-256 browser vault.
@@ -9,7 +9,7 @@
 
   <p>
     <a href="https://spread.haking.tr"><strong>Launch Live Terminal (spread.haking.tr)</strong></a> ·
-    <a href="#why-spread-v11">Why SPREAD</a> ·
+    <a href="#why-spread-v12">Why SPREAD</a> ·
     <a href="#core-capabilities">Capabilities</a> ·
     <a href="#architecture--live-api">Architecture &amp; API</a> ·
     <a href="#quick-start-zero-dependencies">Quick Start</a> ·
@@ -18,7 +18,7 @@
 
   <p>
     <a href="https://spread.haking.tr"><img src="https://img.shields.io/badge/Live-spread.haking.tr-F0B90B?style=flat-square" alt="Live Terminal" /></a>
-    <img src="https://img.shields.io/badge/Release-V12.4.1-10D981?style=flat-square" alt="SPREAD V12.4.1" />
+    <img src="https://img.shields.io/badge/Release-V12.5.0-10D981?style=flat-square" alt="SPREAD V12.5.0" />
     <img src="https://img.shields.io/badge/Catalog-6,000%2B%20Skins%20%7C%20354%20Doppler%20Phases-38BDF8?style=flat-square" alt="Catalog" />
     <img src="https://img.shields.io/badge/Global%20Lookup-20,000%2B%20Items-6366F1?style=flat-square" alt="Global Lookup" />
     <img src="https://img.shields.io/badge/Security-Zero%20Login%20%7C%20Strict%20CSP-10D981?style=flat-square" alt="Security" />
@@ -30,7 +30,7 @@
 
 ---
 
-## Why SPREAD V11?
+## Why SPREAD V12?
 
 Naive CS2 arbitrage sheets compare a discounted CSFloat listing against the **lowest active Steam Ask** — ignoring whether anyone actually buys at that price, ignoring Valve's minimum cent fee traps, and ignoring how long 30 identical skins take to clear an order book.
 
@@ -46,22 +46,22 @@ Naive CS2 arbitrage sheets compare a discounted CSFloat listing against the **lo
   Buy low-loss liquid exits on Steam ──► Sell on CSFloat or Youpin898 (Ask or 0s Instant Bid)
          │
          ▼
-  [Net Cash Profit when M₁ × M₂ > 1.0000]  +  Leftover Steam discounted by M₂ (Zero inflation!)
+  [Net Cash Profit when M₁ × M₂ > 1.0000]  after fees, whole-unit sizing and slippage. Steam balance excluded.
 ```
 
-| Problem in Typical Spread Tables | How SPREAD V12.4.1 Solves It |
+| Problem in Typical Spread Tables | How SPREAD V12.5.0 Solves It |
 | :--- | :--- |
 | **Phantom Lowest Steam Ask** (e.g. `\$880` Ask when last sales cleared at `\$811–\$856`) | Extracts **wear-matched real Steam 7d/30d transactions**, auto-prices Step 1 at **Realistic Clearing Value (`stReal`)**, and gives 1-click presets (`Realistic Sell`, `Last Sale`, `Lowest Ask`, `Instant Buy-Order`). |
 | **Fake Cross-Market Volume** (showing P2P sales on Step 1 Steam sells or leaking CSFloat stats in Youpin mode) | **Directional Liquidity Physics**: Step 1 strictly tracks **Steam sales & Steam order-book histograms**; Step 2 strictly tracks the active cashout market (**CSFloat real sales graph** or **Youpin898 live Bid/Ask**). |
 | **Missing Doppler / Gamma Doppler Phases** (all phases lumped into one broken price) | Full **354+ Phase Catalog** (`Phase 1–4`, `Ruby`, `Sapphire`, `Emerald`, `Black Pearl`) with phase icons, exact CSFloat/Youpin/Buff163 phase pricing, direct `def_index + paint_index` CSFloat deep-links, and Leg-2 Gem Overpay Guards. |
-| **Guessing Single vs. Multi-Item Basket** | **Head-to-Head Meta-Arbitrator** evaluates both Single (`1→1`) and Multi-Item Basket (`1–3 → 1–4`) simultaneously across profit, 500-trial EV, CVaR 5% crash floor, and book absorption — telling you honestly when to split and when Single beats Basket. |
+| **Guessing Single vs. Multi-Item Basket** | **Head-to-Head Meta-Arbitrator** evaluates both Single (`1→1`) and Multi-Item Basket (`1–5 → 1–10`) simultaneously across profit, 500-trial EV, CVaR 5% crash floor, and book absorption — telling you honestly when to split and when Single beats Basket. |
 | **Account Phishing / API Key Risk** | **Zero Steam login, zero API keys, zero browser extensions, zero runtime npm deps, zero `innerHTML`**. 100% client-side `localStorage` vault with SHA-256 verified JSON backups. |
 
 ---
 
 ## Core Capabilities
 
-### 1. Real Steam 7d/30d Sales History & Clearing-Price Engine (V12.4.1)
+### 1. Real Steam 7d/30d Sales History & Clearing-Price Engine (V12.5.0)
 - Extracts **actual wear-matched Steam sales history** (`24h / 7d / 30d` sold volume, last actual sale price + live relative age, 7d weighted average, last 4 transactions) without requiring Steam login.
 - **Self-Healing Monotonic Telemetry:** Prevents partial Edge responses from ever zeroing out verified snapshot history or contradicting the recent sales tape (`st24 ≥ tape24`, `st7 ≥ tape7`, `st30 ≥ tape30`).
 - **Full-Width Step 1 Telemetry Deck:** Shows clickable recent Steam sales chips plus 4 one-click desk price presets (`✓ Realistic Sell`, `Last Sale`, `Lowest Ask (+%)`, `Steam Instant Buy-Order`).

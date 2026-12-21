@@ -1,4 +1,4 @@
-import { DIVERSIFIED_BUDGET_USD, getSaleCapacity, isRareTradeItem } from './sale-capacity.js';
+import { getSaleCapacity, hasCurrentFloatHistory, hasCurrentSteamHistory } from './sale-capacity.js';
 import { evaluateExecutionStress, hasCurrentSteamAsk } from './execution-stress.js';
 /**
  * SPREAD (spread.haking.tr) — Quantitative CS2 Arbitrage, Sales Velocity & Confidence Engine
@@ -17,9 +17,14 @@ const PATTERN_SENSITIVE_RE =
   /\b(Crimson Web|Case Hardened|Doppler|Gamma Doppler|Marble Fade|Slaughter|Blue Phosphor|Fade|Tiger Tooth)\b/i;
 
 const bi = (en, tr) => (isTr() ? tr : en);
+const cent = (amount) => Math.round(amount * 100) / 100;
+const positive = (value) => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0;
+// A wallet can land a few floating point ulps short of an exact unit price.
+const wholeUnits = (wallet, price) => price > 0 ? Math.floor((wallet + 1e-8) / price) : 0;
 
 export function calcExactValveSteamFee(buyerUsd) {
-  const buyerCents = Math.max(0, Math.round((Number(buyerUsd) || 0) * 100));
+  const cents = Math.round(positive(buyerUsd) * 100);
+  const buyerCents = Number.isSafeInteger(cents) ? cents : 0;
   if (buyerCents < 3) {
     return {
       buyerUsd: buyerCents / 100,
@@ -42,8 +47,10 @@ export function calcExactValveSteamFee(buyerUsd) {
   while (totalForSeller(r + 1).total <= buyerCents) r += 1;
   while (r > 1 && totalForSeller(r).total > buyerCents) r -= 1;
 
-  const { steamFee, cs2Fee } = totalForSeller(r);
+  const { cs2Fee } = totalForSeller(r);
   const totalFeeCents = buyerCents - r;
+  // A buyer price can sit between two valid seller increments.
+  const steamFee = totalFeeCents - cs2Fee;
   const effectiveFeePct = (totalFeeCents / buyerCents) * 100;
 
   return {
@@ -58,7 +65,7 @@ export function calcExactValveSteamFee(buyerUsd) {
 }
 
 export function calcNetSteamUsd(grossSteamUsd, steamFeeMode = 'EXACT_VALVE', customFeePct = 13.04) {
-  const p = Math.max(0, Number(grossSteamUsd) || 0);
+  const p = positive(grossSteamUsd);
   if (p <= 0) return 0;
   if (steamFeeMode === 'EXACT_VALVE') return calcExactValveSteamFee(p).netUsd;
   if (steamFeeMode === 'DIV_115') return p / 1.15;
@@ -67,13 +74,13 @@ export function calcNetSteamUsd(grossSteamUsd, steamFeeMode = 'EXACT_VALVE', cus
 }
 
 export function calcEffectiveBuyUsd(grossMarketUsd, buyFeePct = 0) {
-  const p = Math.max(0, Number(grossMarketUsd) || 0);
+  const p = positive(grossMarketUsd);
   const fee = Math.max(0, Math.min(50, Number(buyFeePct) || 0));
   return p * (1 + fee / 100);
 }
 
 export function calcNetSellUsd(grossMarketUsd, sellFeePct = 2.0, withdrawFeePct = 0) {
-  const p = Math.max(0, Number(grossMarketUsd) || 0);
+  const p = positive(grossMarketUsd);
   const sFee = Math.max(0, Math.min(50, Number(sellFeePct) || 0));
   const wFee = Math.max(0, Math.min(50, Number(withdrawFeePct) || 0));
   return p * (1 - sFee / 100) * (1 - wFee / 100);
@@ -119,26 +126,28 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
 
   const isLeg1Steam = legRole === 1;
   const isYoupin = marketplace === 'YOUPIN';
-  const useLiveCf = !isLeg1Steam && !isYoupin && ((Number(item.cf7) || 0) > 0 || (Number(item.cf30) || 0) > 0);
+  const useLiveCf = !isLeg1Steam && !isYoupin && (hasCurrentFloatHistory(item)
+    || (item.cfVerifiedAt == null && (item.cf7 > 0 || item.cf30 > 0)));
   const cf24 = useLiveCf ? Number(item.cf24) || 0 : 0;
   const cf7 = useLiveCf ? Number(item.cf7) || 0 : 0;
   const cf30 = useLiveCf ? Number(item.cf30) || 0 : 0;
 
-  const stSales = Array.isArray(item.stSales) ? item.stSales : [];
+  const stHist = hasCurrentSteamHistory(item);
+  const stSales = stHist && Array.isArray(item.stSales) ? item.stSales : [];
   const nowSecVel = Math.floor(Date.now() / 1000);
   let tape24 = 0;
   let tape7 = 0;
   let tape30 = 0;
   for (const r of stSales) {
     const tSec = Number(r?.t) || 0;
+    if (tSec > nowSecVel || !(r?.p > 0)) continue;
     const qRow = Math.max(1, Number(r?.q) || 1);
     if (tSec >= nowSecVel - 86400) tape24 += qRow;
     if (tSec >= nowSecVel - 7 * 86400) tape7 += qRow;
     if (tSec >= nowSecVel - 30 * 86400) tape30 += qRow;
   }
-  const stHist = Boolean(item.stHist) || stSales.length > 0;
   const st24 = Math.max(Number(item.st24) || 0, tape24);
-  const st24Checked = Boolean(item.st24Checked) || stHist;
+  const st24Checked = (Boolean(item.st24Checked) && (!item.stHist || item.st24VerifiedAt > Date.now() - 900000)) || stHist;
   const st7 = stHist ? Math.max(Number(item.st7) || 0, tape7, st24) : 0;
   const st30 = stHist ? Math.max(Number(item.st30) || 0, tape30, st7) : 0;
   const lastTapeEntry = stSales.length > 0 ? stSales[stSales.length - 1] : null;
@@ -150,7 +159,7 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
   const stAvg7 = Number(item.stAvg7) || 0;
   const stAvg30 = Number(item.stAvg30) || 0;
   const stReal = Number(item.stReal) || 0;
-  const stSellOrd = Number(item.stSellOrd) || 0;
+  const stSellOrd = hasCurrentSteamAsk(item) ? positive(item.stSellOrd) : 0;
   const stBuyOrd = Number(item.stBuyOrd) || 0;
   const stSellCnt = Number(item.stSellCnt) || 0;
 
@@ -177,7 +186,7 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
     : cf > 0 && cfo > 0
       ? Math.round((cfo / cf) * 1000) / 10
       : 0;
-  const bidAskPct = isLeg1Steam && steamBidAskPct > 0 ? steamBidAskPct : marketBidAskPct;
+  const bidAskPct = isLeg1Steam && (stHist || stSellOrd > 0) ? steamBidAskPct : marketBidAskPct;
 
   const disp24 = isLeg1Steam ? (stHist || st24Checked ? st24 : v24) : useLiveCf ? cf24 : v24;
   const disp7 = isLeg1Steam
@@ -191,12 +200,12 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
       : v7;
   const disp30 = isLeg1Steam && stHist ? st30 : useLiveCf ? cf30 : v30;
   const sp7 = Math.max(v7, Math.round(v30 / 4.3));
-  const effSp7 = isLeg1Steam && stHist ? st7 : sp7;
+  const effSp7 = isLeg1Steam && stHist ? st7 : useLiveCf ? cf7 : sp7;
   const eff7 =
     isLeg1Steam && stHist
       ? st7
       : useLiveCf
-        ? Math.max(cf7, sp7)
+        ? cf7
         : isLeg1Steam && st24Checked
           ? Math.max(st24 * 5, Math.min(sp7, st24 === 0 ? 4 : sp7))
           : sp7;
@@ -229,7 +238,7 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
             ? Math.max(st24 * 0.9, primaryDaily * 0.65)
             : Math.min(0.45, Math.max(0.12, primaryDaily * 0.35))
           : useLiveCf
-            ? primaryDaily * 1.05 + mcsDaily * 0.25
+            ? primaryDaily
             : isYoupin
               ? primaryDaily * 2.5 + mcsDaily * 0.6
               : primaryDaily * 2.35 + mcsDaily * 0.55) *
@@ -238,6 +247,11 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
     ) / 100
   );
 
+  const hasLocalHistory = (isLeg1Steam && stHist) || useLiveCf;
+  if (hasLocalHistory) {
+    const capacity = getSaleCapacity(isLeg1Steam ? { ...item, st24, st7, st30 } : item, marketplace, isLeg1Steam ? 1 : 2);
+    if (capacity.observed) estDailySales = Math.min(estDailySales, capacity.daily);
+  }
   const isKnifeOrGlove = item.c === 'Knives' || item.c === 'Gloves';
   const isCapsule = item.c === 'Capsule';
   const isStatTrak = Boolean(item.st);
@@ -246,13 +260,13 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
 
   const isLiquidHighTicket =
     priceRef >= 60 &&
-    (isLeg1Steam && stHist ? st7 >= 6 || st30 >= 30 : sp7 >= 5 || v30 >= 22) &&
+    (hasLocalHistory ? disp7 >= 6 || (disp7 > 0 && disp30 >= 30) : sp7 >= 5 || v30 >= 22) &&
     (isYoupin ? marketBidAskPct >= 90 || ypo > 0 : q >= 40) &&
     (bidAskPct === 0 || bidAskPct >= 88);
 
   let score = 0;
   score += Math.min(42, Math.log10(effSp7 + 1) * 25);
-  score += Math.min(26, Math.log10(mv + 1) * 12);
+  score += Math.min(26, Math.log10((hasLocalHistory ? disp30 : mv) + 1) * 12);
   if (weeklyUsd >= 3000) score += 18;
   else if (weeklyUsd >= 1200) score += 14;
   else if (weeklyUsd >= 500) score += 9;
@@ -300,14 +314,15 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
   let extraSellDays = 8;
   let slowWarning = '';
 
-  if (!isKnifeOrGlove && score >= 76 && (effSp7 >= 18 || (!stHist && mv >= 200)) && (mv >= 30 || weeklyUsd >= 800)) {
+  const activeVolume = hasLocalHistory ? disp30 : mv;
+  if (!isKnifeOrGlove && score >= 76 && (effSp7 >= 18 || (!hasLocalHistory && mv >= 200)) && (activeVolume >= 30 || weeklyUsd >= 800)) {
     tier = 'A';
     label = bi('Sells Instantly', 'Çok Hızlı');
     shortLabel = bi('Ultra Fast', 'Çok Hızlı');
     pillCls = 'pill-mint';
     extraSellDays = 0;
   } else if (
-    (score >= 58 && (effSp7 >= 7 || (!stHist && mv >= 65)) && (mv >= 25 || weeklyUsd >= 450)) ||
+    (score >= 58 && (effSp7 >= 7 || (!hasLocalHistory && mv >= 65)) && (activeVolume >= 25 || weeklyUsd >= 450)) ||
     (isLiquidHighTicket && score >= 60)
   ) {
     tier = 'B';
@@ -321,7 +336,7 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
         `7g: ${disp7} satış (günde ~${estDailySales.toFixed(1)}) • Popüler bıçak/eldiven; 1 adet genelde 1–3 günde satılır`
       );
     }
-  } else if (score >= 38 && (effSp7 >= 3 || (!stHist && mv >= 25) || (isKnifeOrGlove && effSp7 >= 2 && (isYoupin || q >= 25)))) {
+  } else if (score >= 38 && (effSp7 >= 3 || (!hasLocalHistory && mv >= 25) || (isKnifeOrGlove && effSp7 >= 2 && (isYoupin || q >= 25)))) {
     tier = 'C';
     label = bi('Moderate', 'Orta Hız');
     shortLabel = bi('Moderate', 'Orta');
@@ -386,12 +401,18 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
     );
   }
 
-  const estWeeklyCap = Math.max(
-    isLeg1Steam && stHist ? Math.max(1, st7) : 4,
-    isLeg1Steam && stHist
-      ? Math.round(st7 * 1.15)
-      : Math.round(effSp7 * 3.5 + mv * 0.45 + (item.c === 'Case' && mv > 500 ? mv * 0.5 : 0))
-  );
+  if (hasLocalHistory && (disp7 <= 0 || estDailySales <= 0)) {
+    tier = 'D';
+    score = Math.min(score, 30);
+    label = bi('Unconfirmed demand', 'Talep doğrulanamadı');
+    shortLabel = bi('Low demand', 'Düşük talep');
+    pillCls = 'pill-crimson';
+    extraSellDays = Math.max(extraSellDays, 14);
+    slowWarning = bi('No sustained sales in the last week.', 'Son hafta düzenli satış görülmedi.');
+  }
+  const estWeeklyCap = hasLocalHistory
+    ? Math.min(disp7, Math.ceil(estDailySales * 7))
+    : Math.max(4, Math.round(effSp7 * 3.5 + mv * 0.45 + (item.c === 'Case' && mv > 500 ? mv * 0.5 : 0)));
 
   let volSource = 'SKINPORT';
   let volText = '';
@@ -441,7 +462,7 @@ export function computeVelocityProfile(item, marketplace = 'CSFLOAT', legRole = 
   } else {
     volSource = useLiveCf ? 'CSFLOAT' : 'SKINPORT';
     if (useLiveCf) {
-      volText = bi(`CSFloat 24h: ${cf24} • 7d: ${cf7}`, `CSFloat 24s: ${cf24} • 7g: ${cf7}`);
+      volText = bi(`CSFloat 24h: ~${cf24} • 7d: ${cf7}`, `CSFloat 24s: ~${cf24} • 7g: ${cf7}`);
     } else if (v7 > 0) {
       volText = bi(`P2P 7d: ${v7} • 30d: ${v30}`, `P2P 7g: ${v7} • 30g: ${v30}`);
     } else if (v24 > 0) {
@@ -504,48 +525,47 @@ export function evaluateItemMetrics(item, opts) {
     conservativeSteamPrice = true
   } = opts;
 
-  const steamRaw = Number(item.s) || 0;
-  const steam7 = Number(item.s7) || steamRaw;
-  const steam30 = Number(item.s30) || steam7;
-  const steam90 = Number(item.s90) || steam30;
+  const steamRaw = positive(item.s);
+  const steam7 = positive(item.s7) || steamRaw;
+  const steam30 = positive(item.s30) || steam7;
+  const steam90 = positive(item.s90) || steam30;
 
-  // V4 Anti-Manipulation Price Guard (Leg 2 Buy Baseline): min(24h, 7d, 30d * 1.12) eliminates artificial spikes
-  let steamUsd = steamRaw;
-  if (conservativeSteamPrice) {
-    const candidates = [steamRaw];
-    if (steam7 > 0) candidates.push(steam7);
-    if (steam30 > 0) candidates.push(steam30 * 1.12);
-    steamUsd = Math.min(...candidates);
-  }
-
-  // An observed ask is the purchase quote. Historical averages are fallback
-  // estimates and must not undercut a recent execution quote.
-  const currentAsk = hasCurrentSteamAsk(item) ? Number(item.stSellOrd) : 0;
-
-  const stReal = Number(item.stReal) || 0;
-  const stLast = Number(item.stLast) || 0;
-  const steamAskUsd = currentAsk || Number(item.stSellOrd) || steamRaw;
-  const hasRealSteamSales = Boolean(item.stHist) && stReal > 0;
+  // Keep acquisition and liquidation independent. A lower historical sale
+  // can cap the proceeds but cannot make an exit cheaper to buy today.
+  const now = Date.now();
+  const currentAsk = hasCurrentSteamAsk(item, now) ? positive(item.stSellOrd) : 0;
+  const steamUsd = currentAsk || steamRaw;
+  const steamAskUsd = steamUsd;
+  const freshHistory = hasCurrentSteamHistory(item, now);
+  const stReal = freshHistory ? positive(item.stReal) : 0;
+  const stLast = freshHistory ? positive(item.stLast) : 0;
   const lastTrade = Array.isArray(item.stSales) ? item.stSales.at(-1) : null;
-  const tradeAge = Date.now() - Number(lastTrade?.t) * 1000;
-  const hasExactRecentSteamSale = item.stHistoryScope === 'exact-usd'
-    && tradeAge >= 0 && tradeAge <= 7 * 86400000 && lastTrade?.p > 0;
+  const tradeAge = now - Number(lastTrade?.t) * 1000;
+  const hasExactRecentSteamSale = freshHistory && item.stHistoryScope === 'exact-usd'
+    && tradeAge >= 0 && tradeAge <= 7 * 86400000 && positive(lastTrade?.p) > 0;
+  const hasRealSteamSales = hasExactRecentSteamSale || stReal > 0;
   const saleBaseline = hasExactRecentSteamSale
-    ? Math.min(stReal || stLast || lastTrade.p, lastTrade.p, Number(item.stMedian30) || Number(item.stAvg30) || Infinity)
+    ? Math.min(stReal || stLast || lastTrade.p, lastTrade.p, positive(item.stMedian30) || positive(item.stAvg30) || Infinity)
     : stReal;
   const historyReference = Math.min(steam7 || Infinity, steam30 || Infinity);
   const unsupportedJump = Number.isFinite(historyReference) && steamRaw > historyReference * 1.12;
-  const fallbackSaleUsd = unsupportedJump ? Math.min(steamUsd, historyReference) : steamUsd;
-  const steamSellUsd = saleBaseline > 0 && hasRealSteamSales
-    ? Math.min(saleBaseline, currentAsk || Infinity, conservativeSteamPrice ? fallbackSaleUsd || Infinity : Infinity)
-    : fallbackSaleUsd;
+  const fallbackSaleUsd = Math.min(steamRaw || steamUsd,
+    unsupportedJump ? historyReference : Infinity,
+    conservativeSteamPrice && steam7 > 0 ? steam7 : Infinity,
+    conservativeSteamPrice && steam30 > 0 ? steam30 * 1.12 : Infinity);
+  const steamSellUsd = Math.min(currentAsk || Infinity, saleBaseline || Infinity,
+    hasRealSteamSales && !conservativeSteamPrice ? Infinity : fallbackSaleUsd);
   const askOverSalePct = hasRealSteamSales && steamAskUsd > saleBaseline
     ? Math.round((steamAskUsd / saleBaseline - 1) * 1000) / 10
     : 0;
 
-  const marketBuyUsd = marketplace === 'YOUPIN' ? Number(item.yp) || 0 : Number(item.cf) || 0;
-  const cashBidUsd = Number(marketplace === 'YOUPIN' ? item.ypo : item.cfo) || 0;
-  const marketSellUsd = useBuyOrderForLeg2 ? Math.max(0, cashBidUsd) : marketBuyUsd;
+  const marketBuyUsd = positive(marketplace === 'YOUPIN' ? item.yp : item.cf);
+  const bid = positive(marketplace === 'YOUPIN' ? item.ypo : item.cfo);
+  const cashBidUsd = bid <= marketBuyUsd ? bid : 0;
+  const recentCashSale = marketplace !== 'YOUPIN' && hasCurrentFloatHistory(item, now) && item.cf7 > 0
+    ? positive(item.cfAvg7) : 0;
+  const marketSellUsd = useBuyOrderForLeg2 ? cashBidUsd
+    : recentCashSale ? Math.min(marketBuyUsd, Math.max(cashBidUsd, recentCashSale)) : marketBuyUsd;
 
   // Buff163 Global Cash Anchor (undervalued vs global benchmark detection)
   const buff163Usd = Number(item.b) || 0;
@@ -566,7 +586,6 @@ export function evaluateItemMetrics(item, opts) {
     trendStatus = 'RISING';
   }
 
-  steamUsd = currentAsk || steamUsd;
   const effBuy = calcEffectiveBuyUsd(marketBuyUsd, buyFeePct);
   const netSteam = calcNetSteamUsd(steamSellUsd, steamFeeMode, steamCustomFeePct);
   const m1 = effBuy > 0 && netSteam > 0 ? netSteam / effBuy : 0;
@@ -579,7 +598,8 @@ export function evaluateItemMetrics(item, opts) {
   const needsSteamSaleVerification = unverifiedMarkup > 0.25 && !hasExactRecentSteamSale;
   const sparseAskPremium = expensiveRareItem && hasExactRecentSteamSale
     && Number(item.st7) <= 2 && steamAskUsd >= Number(lastTrade.p) * 1.25;
-  const canRecommendSteamSale = !needsSteamSaleVerification && !sparseAskPremium;
+  const canRecommendSteamSale = !needsSteamSaleVerification && !sparseAskPremium
+    && (item.steamWindowDays !== 30 || hasExactRecentSteamSale);
 
   const netSell = calcNetSellUsd(marketSellUsd, sellFeePct, withdrawFeePct);
   const m2 = steamUsd > 0 && netSell > 0 ? netSell / steamUsd : 0;
@@ -626,6 +646,7 @@ export function evaluateItemMetrics(item, opts) {
     canRecommendSteamSale,
     marketBuyUsd,
     marketSellUsd,
+    cashBidUsd,
     buff163Usd,
     buff163OrderUsd,
     vsBuffPct,
@@ -646,8 +667,24 @@ export function evaluateItemMetrics(item, opts) {
     isStableDeepBook,
     isAnomalySpread,
     velocity,
-    hasValidMarket: marketBuyUsd > 0 && steamUsd > 0
+    hasValidMarket: marketBuyUsd > 0 && steamUsd > 0 && (item.steamWindowDays !== 30 || currentAsk > 0 || hasExactRecentSteamSale)
   };
+}
+
+export function cashResult(capital, spent, received, buyReserveUsd, exitSlippageUsd) {
+  // Round the two executable legs separately so displayed cash flows
+  // reconcile to the last cent, including fractional percentage fees.
+  const entryCostUsd = cent(spent + buyReserveUsd);
+  const exitProceedsUsd = cent(received - exitSlippageUsd);
+  const totalSlipUsd = buyReserveUsd + exitSlippageUsd;
+  const cashOnlyProfitUsd = cent(exitProceedsUsd - entryCostUsd);
+  return { entryCostUsd, exitProceedsUsd, cashOnlyProfitUsd, cashOnlyRoiPct: capital > 0 ? cent(cashOnlyProfitUsd / capital * 100) : 0,
+    buyReserveUsd, exitSlippageUsd, totalSlipUsd, endCashUsd: cent(capital + cashOnlyProfitUsd) };
+}
+
+export function slipCost(amount, qty, depth, coefficient) {
+  if (qty <= 1 || depth == null) return 0;
+  return amount * Math.min(4.5, coefficient * Math.sqrt(qty / Math.max(15, depth || 30))) / 100;
 }
 
 export function computeLoopMetrics(params) {
@@ -657,7 +694,7 @@ export function computeLoopMetrics(params) {
     pS1Usd = 0,
     pS2Usd = 0,
     pM2Usd = 0,
-    acquisitionListings = null,
+    acquisitionListings = null, exitListings = null, maxEntryQty = Infinity, useBuyOrderForLeg2 = false,
     buyFeePct = 0,
     sellFeePct = 2.0,
     withdrawFeePct = 0,
@@ -687,7 +724,7 @@ export function computeLoopMetrics(params) {
   const realisticCycles = [];
 
   for (let k = 1; k <= 12; k++) {
-    let q1 = effPM1 > 0 ? Math.floor(cashWallet / effPM1) : 0;
+    let q1 = Math.min(wholeUnits(cashWallet, effPM1), Math.max(0, Math.floor(maxEntryQty)));
     if (acquisitionListings !== null && q1 > 1) {
       let low = 1;
       let high = q1;
@@ -706,12 +743,16 @@ export function computeLoopMetrics(params) {
     steamWallet += q1 * netS1;
     const steamAfterLeg1 = steamWallet;
 
-    const q2 = pS2Usd > 0 ? Math.floor(steamWallet / pS2Usd) : 0;
+    const q2 = wholeUnits(steamWallet, pS2Usd);
     const spentS2 = q2 * pS2Usd;
     steamWallet -= spentS2;
 
     const cashReturnM2 = q2 * netM2;
     cashWallet += cashReturnM2;
+    const reserve = slipCost(spentM1, q1, acquisitionListings, 1.8);
+    const exitSlip = useBuyOrderForLeg2 ? 0 : slipCost(cashReturnM2, q2, exitListings, 1.5);
+    const settlement = cashResult(cap0, k === 1 ? spentM1 : cap0 - cashWallet + cashReturnM2, cashReturnM2, reserve, exitSlip);
+    cashWallet -= settlement.totalSlipUsd;
 
     const steamCashEquiv = steamWallet * (m2 > 0 ? m2 : 0);
     const cashEquivPortfolio = cashWallet + steamCashEquiv;
@@ -724,6 +765,7 @@ export function computeLoopMetrics(params) {
     const theoPortfolio = cap0 * theoMult;
 
     realisticCycles.push({
+      ...settlement,
       cycle: k,
       days: k * 14,
       weeks: k * 2,
@@ -805,8 +847,9 @@ export function findOptimalPairs(items, opts, capitalUsd = 200) {
   return advisor.strategies.slice(0, 3).map((s) => ({
     leg1: s.pair.leg1,
     leg2: s.pair.leg2,
-    mCycle: s.pair.sim.mCycle,
-    roiPct: s.pair.c1.netRoiPct
+    q1: s.pair.c1.q1, q2: s.pair.c1.q2,
+    mCycle: 1 + s.pair.cashOnlyRoiPct / 100,
+    roiPct: s.pair.cashOnlyRoiPct
   }));
 }
 
@@ -947,12 +990,13 @@ export function estimateExecutionReality(metrics, item1, item2, opts = {}) {
       : vel2.turnover30Pct > 0 && vel2.turnover30Pct < 22 && (Number(item2?.q) || 0) >= 250
         ? 0.78
         : 0.95;
+  const dayRate = (vel, item, leg) => item ? Math.min(vel.estDailySales, getSaleCapacity(item, opts.marketplace, leg).daily) : vel.estDailySales;
   const estFillDays1 =
-    q1 <= 0 ? 0 : Math.min(18, Math.max(0, Math.ceil(q1 / Math.max(0.25, vel1.estDailySales * 0.85)) - 1));
+    q1 <= 0 ? 0 : Math.min(60, Math.max(0, Math.ceil(q1 / Math.max(0.1, dayRate(vel1,item1,1) * 0.85)) - 1));
   const estFillDays2 =
     opts.useBuyOrderForLeg2 || q2 <= 0
       ? 0
-      : Math.min(14, Math.max(0, Math.ceil(q2 / Math.max(0.35, vel2.estDailySales * queueEff2)) - 1));
+      : Math.min(60, Math.max(0, Math.ceil(q2 / Math.max(0.1, dayRate(vel2,item2,2) * queueEff2)) - 1));
 
   let extraBuyDays = 0;
   let extraSellSteamDays = Math.max(vel1.extraSellDays, estFillDays1);
@@ -1028,8 +1072,9 @@ export function estimateExecutionReality(metrics, item1, item2, opts = {}) {
   }
 
   const totalExtra = extraBuyDays + extraSellSteamDays + extraCashoutDays;
-  const minDays = 14 + Math.floor(totalExtra * 0.5);
-  const maxDays = 14 + Math.max(totalExtra, 1);
+  const batchDelay = Math.max(0, Math.ceil(c1.steamAfterLeg1 / 2000) - 1);
+  const minDays = 14 + Math.floor(totalExtra * 0.5) + batchDelay;
+  const maxDays = 14 + Math.max(totalExtra, 1) + batchDelay;
 
   let level = 'smooth';
   let label = bi('Smooth (~14–15 Days)', 'Akıcı (~14–15 Gün)');
@@ -1112,9 +1157,9 @@ function estimateAcquisitionSlippagePct(quantity, listings) {
 }
 
 export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters = {}) {
-  const cap = Math.max(5, Number(capitalUsd) || 200);
+  const cap = positive(capitalUsd);
   const tier = getCapitalTierInfo(cap);
-  const isCSFloat = opts.marketplace === 'CSFLOAT';
+  const isCSFloat = opts.marketplace !== 'YOUPIN';
 
   const style = filters.style || 'ALL';
   const cleanOnly = filters.cleanOnly !== false;
@@ -1155,7 +1200,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     if (!m.hasValidMarket || m.isSpiky) continue;
 
     const vel = m.velocity;
-    if (!allowedTiers.has(vel.tier)) continue;
+    const entryVel = computeVelocityProfile(item, opts.marketplace, 1);
 
     // Leg 1 eligibility (V3: allows deep-book structural spreads & liquid 1-3x knives/gloves in FAST mode!)
     const passCategoryL1 = style === 'CASES' ? item.c === 'Case' : true;
@@ -1164,7 +1209,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
       unverifiedEntries.push({ name: item.n, premium: m.leg1ProfitPct });
     }
     if (
-      m.canRecommendSteamSale &&
+      allowedTiers.has(entryVel.tier) && m.canRecommendSteamSale &&
       passCategoryL1 &&
       passAnomalyL1 &&
       m.effBuy >= 0.25 &&
@@ -1172,11 +1217,10 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
       m.leg1ProfitPct >= 2.0 &&
       m.leg1ProfitPct <= 64
     ) {
-      const q1Est = Math.floor(cap / m.effBuy);
-      const bookOk = !isCSFloat || q1Est <= Math.max(8, qty * 0.6);
-      const velCapOk = q1Est <= Math.max(10, vel.estWeeklyCap * 1.4);
-      if (q1Est >= 1 && q1Est <= effectiveMaxQ1 && bookOk && velCapOk) {
-        leg1Pool.push({ item, m, vel: computeVelocityProfile(item, opts.marketplace, 1), qty, q1Est });
+      const q1Est = Math.min(wholeUnits(cap, m.effBuy), effectiveMaxQ1, getSaleCapacity(item, opts.marketplace, 1).qty,
+        isCSFloat ? Math.floor(qty * 0.6) : Infinity);
+      if (q1Est > 0) {
+        leg1Pool.push({ item, m, vel: entryVel, qty, q1Est });
       }
     }
 
@@ -1184,9 +1228,9 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     // Leg 2 eligibility: strictly eliminate thin-book FN float-overpay anomalies, Doppler gems/overpay phases, & enforce real Bid/Ask
     const isUnsafeDopplerL2 = Boolean(item.isGem || item.phPrem);
     const bidAskOk = vel.bidAskPct === 0 || vel.bidAskPct >= (isCSFloat ? 83 : 88);
-    const l2AllowedTier = minSpeed === 'MODERATE' ? allowedTiers.has(vel.tier) : vel.tier === 'A' || vel.tier === 'B';
+    const l2AllowedTier = allowedTiers.has(vel.tier) && (minSpeed === 'MODERATE' || vel.tier === 'A' || vel.tier === 'B');
     const l2NoKnifeExit = !vel.isKnifeOrGlove || (cap >= 1500 && vel.sold7d >= 8 && qty >= 60);
-    const l2MinPrice = Math.max(tier.minL2Price, cap / 45);
+    const l2MinPrice = Math.min(25, Math.max(tier.minL2Price, cap / 45));
     const l2MinVol = minSpeed === 'MODERATE' || cap >= 1500 ? 15 : 35;
     const maxL2Loss = cap >= 1500 || minSpeed === 'MODERATE' ? 23 : 14.5;
     const l2NotAnomaly = m.leg2LossPct >= 3.0 || (vel.tier === 'A' && vel.mktVol >= 150 && m.leg2LossPct >= 0.5);
@@ -1207,38 +1251,12 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     }
   }
 
-  // Gentle fallback for strict narrow filter combos
-  if (leg1Pool.length < 2) {
-    for (const item of items) {
-      if (item.sEst || item.isCustom) continue;
-      if (cleanOnly && (item.st || item.sv || item.c === 'Capsule')) continue;
-      if (style === 'CASES' && item.c !== 'Case') continue;
-      const m = evaluateItemMetrics(item, opts);
-      if (!m.canRecommendSteamSale || !m.hasValidMarket || m.isSpiky || m.velocity.tier === 'D') continue;
-      const q1Est = m.effBuy > 0 ? Math.floor(cap / m.effBuy) : 0;
-      if (q1Est >= 1 && q1Est <= effectiveMaxQ1 && m.leg1ProfitPct >= 0.5 && m.leg1ProfitPct <= 58) {
-        if (!leg1Pool.some((x) => x.item.n === item.n)) {
-          leg1Pool.push({ item, m, vel: computeVelocityProfile(item, opts.marketplace, 1), qty: item.q || 0, q1Est });
-        }
-      }
-    }
-  }
-
-  if (leg2Pool.length < 3) {
-    for (const item of items) {
-      if (item.sEst || item.isCustom || item.isGem || item.phPrem) continue;
-      if (cleanOnly && (item.st || item.sv || item.c === 'Capsule')) continue;
-      const m = evaluateItemMetrics(item, opts);
-      if (!m.hasValidMarket || m.isSpiky || m.velocity.tier === 'D') continue;
-      if (m.steamUsd >= 1 && m.steamUsd <= cap * 1.35 && m.leg2LossPct >= 0 && m.leg2LossPct <= 14.5) {
-        if (!leg2Pool.some((x) => x.item.n === item.n)) {
-          leg2Pool.push({ item, m, vel: computeVelocityProfile(item, opts.marketplace, 2), qty: item.q || 0 });
-        }
-      }
-    }
-  }
-
-  // V5 Expanded Multi-Bracket Candidate Pools (zero blind spots across price tiers)
+  // Rank by deployable dollar spread as well as margin. Never relax a
+  // user's liquidity filters to fill an empty list.
+  const potential = x => x.q1Est * (x.m.netSteam - x.m.effBuy);
+  const l1ByDollars = [...leg1Pool].sort((a, b) => potential(b) - potential(a)).slice(0, 20);
+  const l2ByDepth = leg2Pool.map(x => ({ x, value: getSaleCapacity(x.item, opts.marketplace, 2).qty * x.m.netSell }))
+    .sort((a, b) => b.value - a.value).slice(0, 12).map(({ x }) => x);
   const l1ByProfit = [...leg1Pool].sort((a, b) => b.m.leg1ProfitPct - a.m.leg1ProfitPct).slice(0, 22);
   const l1BySpeed = [...leg1Pool].sort((a, b) => b.vel.score - a.vel.score || b.m.leg1ProfitPct - a.m.leg1ProfitPct).slice(0, 14);
   const l1LowQty = [...leg1Pool].filter((x) => x.q1Est <= 10).sort((a, b) => b.m.leg1ProfitPct - a.m.leg1ProfitPct).slice(0, 16);
@@ -1252,72 +1270,65 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     .slice(0, 12);
 
   const l1Candidates = Array.from(
-    new Map([...l1ByProfit, ...l1BySpeed, ...l1LowQty, ...l1Cases].map((x) => [x.item.n, x])).values()
+    new Map([...l1ByDollars, ...l1ByProfit, ...l1BySpeed, ...l1LowQty, ...l1Cases].map((x) => [x.item.n, x])).values()
   );
   const l2Candidates = Array.from(
-    new Map([...l2ByLoss, ...l2BySpeed, ...l2ByOrder].map((x) => [x.item.n, x])).values()
+    new Map([...l2ByDepth, ...l2ByLoss, ...l2BySpeed, ...l2ByOrder].map((x) => [x.item.n, x])).values()
   );
 
   const rawEvaluatedPairs = [];
 
+  for (const l2 of l2Candidates) {
+    l2.limit = Math.min(getSaleCapacity(l2.item, opts.marketplace, 2).qty,
+      hasCurrentSteamAsk(l2.item) && l2.item.stSellCnt > 0 ? l2.item.stSellCnt : Infinity,
+      isCSFloat ? Math.floor(l2.qty * 0.8) : 60, style === 'LOW_QTY' ? 20 : cap >= 1500 ? 60 : 38);
+  }
   for (const l1 of l1Candidates) {
-    const entryCapacity = getSaleCapacity(l1.item, opts.marketplace, 1);
     for (const l2 of l2Candidates) {
-      if (l1.item.n === l2.item.n) continue;
-
+      if ((l1.item.mhn || l1.item.n) === (l2.item.mhn || l2.item.n) || !l2.limit || l1.m.m1 * l2.m.m2 <= 1) continue;
+      // Evaluate integer lots. One extra entry may strand wallet funds
+      // without buying an extra exit or may exceed the cash market's depth.
+      let maxEntryQty = 0;
+      let bestNet = 0;
+      for (let q = 1; q <= l1.q1Est; q++) {
+        const exits = wholeUnits(q * l1.m.netSteam, l2.m.steamUsd);
+        if (exits > l2.limit) break;
+        if (!exits) continue;
+        const spend = q * l1.m.effBuy;
+        const cost = spend + slipCost(spend, q, l1.qty, 1.8);
+        if (cost > cap + 1e-8) break;
+        const gross = exits * l2.m.netSell;
+        const net = cent(gross - cost - (opts.useBuyOrderForLeg2 ? 0 : slipCost(gross, exits, l2.qty, 1.5)));
+        if (net > bestNet) {
+          maxEntryQty = q;
+          bestNet = net;
+        }
+      }
+      if (!maxEntryQty) continue;
       const sim = computeLoopMetrics({
-        capitalUsd: cap,
-        pM1Usd: l1.m.marketBuyUsd,
-        acquisitionListings: l1.qty || 0,
-        pS1Usd: l1.m.steamSellUsd || l1.m.steamUsd,
-        pS2Usd: l2.m.steamUsd,
-        pM2Usd: l2.m.marketSellUsd,
-        buyFeePct: opts.buyFeePct,
-        sellFeePct: opts.sellFeePct,
-        withdrawFeePct: opts.withdrawFeePct,
-        steamFeeMode: opts.steamFeeMode,
-        steamCustomFeePct: opts.steamCustomFeePct
+        ...opts, capitalUsd: cap, maxEntryQty, acquisitionListings: l1.qty, exitListings: l2.qty,
+        pM1Usd: l1.m.marketBuyUsd, pS1Usd: l1.m.steamSellUsd,
+        pS2Usd: l2.m.steamUsd, pM2Usd: l2.m.marketSellUsd
       });
-
       const c1 = sim.firstCycle;
-      if (c1.q1 <= 0 || c1.q2 <= 0) continue;
-
-      const maxRealisticQ2 = Math.min(
-        Math.max(20, Math.floor(l2.vel.estWeeklyCap * 1.2)),
-        isCSFloat && l2.qty > 0 ? Math.max(12, Math.floor(l2.qty * 0.8)) : 60,
-        style === 'LOW_QTY' ? Math.max(15, effectiveMaxQ1 * 2) : cap >= 1500 ? 60 : 38
-      );
-      if (c1.q2 > maxRealisticQ2) continue;
-      if ((cap >= DIVERSIFIED_BUDGET_USD || isRareTradeItem(l1.item)) && c1.q1 > entryCapacity.qty) continue;
-      if ((cap >= DIVERSIFIED_BUDGET_USD || isRareTradeItem(l2.item))
-        && c1.q2 > getSaleCapacity(l2.item, opts.marketplace, 2).qty) continue;
-
-      const slip1Pct = estimateAcquisitionSlippagePct(c1.q1, l1.qty);
-
+      if (!(c1.cashOnlyProfitUsd > 0) || c1.q2 > l2.limit) continue;
       const reality = estimateExecutionReality(sim, l1.item, l2.item, opts);
       const utilizedPct = c1.steamAfterLeg1 > 0 ? ((c1.steamAfterLeg1 - c1.steamWallet) / c1.steamAfterLeg1) * 100 : 0;
       const speedScore = Math.round((l1.vel.score + l2.vel.score) / 2);
       const avgDays = (reality.minDays + reality.maxDays) / 2;
 
-      // V5 Square-Root Order-Book Market Impact / Slippage Model
-      const slip2Pct =
-        c1.q2 <= 1 || opts.useBuyOrderForLeg2 ? 0 : Math.min(4.5, 1.5 * Math.sqrt(c1.q2 / Math.max(15, l2.qty || 30)));
-      const estSlippagePct = Math.round((slip1Pct + slip2Pct) * 100) / 100;
-      const slippageAdjProfit = c1.netProfit - c1.spentM1 * (slip1Pct / 100) - c1.cashReturnM2 * (slip2Pct / 100);
-      const slippageAdjRoi = cap > 0 ? (slippageAdjProfit / cap) * 100 : 0;
-
-      const bid = Number(isCSFloat ? l2.item.cfo : l2.item.ypo) || 0;
+      const estSlippagePct = cent(c1.totalSlipUsd / cap * 100);
+      const slippageAdjProfit = c1.cashOnlyProfitUsd;
+      const slippageAdjRoi = c1.cashOnlyRoiPct;
+      const bid = l2.m.cashBidUsd;
       const instantNetM2 = calcNetSellUsd(bid, opts.sellFeePct, opts.withdrawFeePct);
-      const instantM2 = instantNetM2 / l2.m.steamUsd;
-      const buyReserve = c1.spentM1 * slip1Pct / 100;
-      const instantFloorProfit = bid > 0
-        ? Math.round((c1.cashLeftAfterLeg1 - buyReserve + c1.q2 * instantNetM2 + c1.steamWallet * instantM2 - cap) * 100) / 100
-        : null;
+      const buyReserve = c1.buyReserveUsd;
+      const instantFloorProfit = bid > 0 ? cent(c1.q2 * instantNetM2 - c1.spentM1 - buyReserve) : null;
       const instantFloorRoi = instantFloorProfit === null ? null : instantFloorProfit / cap * 100;
 
       const execution = evaluateExecutionStress({
         entryLines: [{ item: l1.item, qty: c1.q1, unitSteamUsd: l1.m.steamSellUsd || l1.m.steamUsd, spentUsd: c1.spentM1 }],
-        exitLines: [{ item: l2.item, qty: c1.q2, unitSteamUsd: l2.m.steamUsd, unitSellUsd: l2.m.marketSellUsd, unitNetSellUsd: l2.m.netSell }],
+        exitLines: [{ item: l2.item, qty: c1.q2, unitSteamUsd: l2.m.steamUsd, unitSellUsd: l2.m.marketSellUsd, unitNetSellUsd: l2.m.netSell, slippageUsd: c1.exitSlippageUsd }],
         capitalUsd: cap,
         idleCashUsd: c1.cashLeftAfterLeg1,
         buyReserveUsd: buyReserve,
@@ -1325,11 +1336,11 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
         useBuyOrderForLeg2: opts.useBuyOrderForLeg2,
         netSteam: (price) => calcNetSteamUsd(price, opts.steamFeeMode, opts.steamCustomFeePct)
       });
-      const stressProfitUsd = execution.profitUsd;
+      const stressProfitUsd = execution.cashProfitUsd;
       const stressRoiPct = stressProfitUsd / cap * 100;
 
       const roiPer14d = slippageAdjRoi * (14 / Math.max(14, avgDays));
-      const roiPerDay = c1.netRoiPct / Math.max(14, avgDays);
+      const roiPerDay = c1.cashOnlyRoiPct / Math.max(14, avgDays);
 
       // Quantity-aware slow check: 1-3x liquid Tier B knife/glove (~1+ sale/day) is NOT slow!
       const slowDayLimit = cap >= 1500 ? 27 : 21;
@@ -1390,6 +1401,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
         speedScore,
         avgDays,
         estSlippagePct,
+        cashOnlyProfitUsd: c1.cashOnlyProfitUsd, cashOnlyRoiPct: c1.cashOnlyRoiPct,
         slippageAdjProfit,
         slippageAdjRoi,
         stressProfitUsd,
@@ -1412,7 +1424,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
   // (lower profit AND slower/equal days AND higher/equal item count AND lower/equal trust) can NEVER be chosen!
   const byLeg1 = new Map();
   for (const p of rawEvaluatedPairs) {
-    if (p.c1.netProfit <= 0) continue;
+    if (p.c1.cashOnlyProfitUsd <= 0) continue;
     const k = p.leg1.item.n;
     if (!byLeg1.has(k)) byLeg1.set(k, []);
     byLeg1.get(k).push(p);
@@ -1427,12 +1439,12 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
         if (i === j) continue;
         const b = group[j];
         const betterOrEqAll =
-          b.c1.netProfit >= a.c1.netProfit - 0.01 &&
+          b.c1.cashOnlyProfitUsd >= a.c1.cashOnlyProfitUsd - 0.01 &&
           b.reality.maxDays <= a.reality.maxDays &&
           b.c1.q2 <= a.c1.q2 &&
           b.confidenceScore >= a.confidenceScore - 1;
         const strictlyBetterOne =
-          b.c1.netProfit > a.c1.netProfit + 0.25 ||
+          b.c1.cashOnlyProfitUsd > a.c1.cashOnlyProfitUsd + 0.25 ||
           b.reality.maxDays < a.reality.maxDays ||
           b.c1.q2 < a.c1.q2 ||
           b.confidenceScore > a.confidenceScore + 1;
@@ -1455,7 +1467,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     let best = null;
     let bestScore = -Infinity;
     for (const p of evaluatedPairs) {
-      if (p.c1.netProfit <= 0) continue;
+      if (p.c1.cashOnlyProfitUsd <= 0) continue;
       if (!predicate(p)) continue;
       const pk = `${p.leg1.item.n}|${p.leg2.item.n}`;
       if (usedPairs.has(pk)) continue;
@@ -1506,10 +1518,10 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     'MAX_PROFIT',
     (p) => (p.hasSlowLeg ? bi('TOP PROFIT · PATIENT', 'EN YÜKSEK KÂR · SABIRLI') : bi('TOP NET PROFIT', 'EN YÜKSEK KÂR')),
     (p) => (p.hasSlowLeg ? 'pill-amber' : 'pill-mint'),
-    bi('Highest Realistic 14d Return', 'En Yüksek Gerçekçi Net Kâr'),
+    bi('Highest estimated cash profit', 'En yüksek tahmini nakit kârı'),
     pickBest(
-      (p) => (!p.hasSlowLeg || minSpeed === 'MODERATE') && p.confidenceScore >= 65,
-      (p) => p.agentScore,
+      (p) => p.confidenceScore >= 65,
+      (p) => p.cashOnlyProfitUsd,
       { l2PenaltyWeight: 0 }
     )
   );
@@ -1574,7 +1586,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     (p) => (p.hasSlowLeg ? bi('Higher Profit (Allow Extra Time)', 'Yüksek Kâr (Satış Uzayabilir)') : bi('Strong Alternative Lane', 'Güçlü Alternatif Fırsat')),
     pickBest(
       () => true,
-      (p) => (minSpeed === 'MODERATE' ? p.c1.netRoiPct + p.confidenceScore * 0.15 : p.agentScore),
+      (p) => (minSpeed === 'MODERATE' ? p.c1.cashOnlyRoiPct + p.confidenceScore * 0.15 : p.agentScore),
       { l2PenaltyWeight: 0.6 }
     )
   );
@@ -1584,12 +1596,9 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
   // SPREAD Agent V5 Executive Briefing + Automatic 2-Lane Knapsack Idle-Cash Optimizer!
   let agentBrief = null;
   if (finalStrategies.length > 0) {
-    const ranked = [...finalStrategies].sort((a, b) => (b.pair.agentScore || 0) - (a.pair.agentScore || 0));
+    const ranked = [...finalStrategies].sort((a, b) => b.pair.cashOnlyProfitUsd - a.pair.cashOnlyProfitUsd || b.pair.stressProfitUsd - a.pair.stressProfitUsd);
     const topStrat = ranked[0];
     const p = topStrat.pair;
-    const altFast = finalStrategies.find(
-      (s) => s !== topStrat && (s.id === 'ULTRA_FAST' || s.id === 'LIQUID_CASES' || s.pair.leg1.vel.tier === 'A')
-    );
     const reasons = [];
 
     reasons.push(
@@ -1602,8 +1611,8 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     if (p.instantFloorProfit > 0) {
       reasons.push(
         bi(
-          `Instant Buy-Order Floor: +$${p.instantFloorProfit.toFixed(0)}`,
-          `Anında Satış Tabanı: +$${p.instantFloorProfit.toFixed(0)}`
+          `At current bids: +$${p.instantFloorProfit.toFixed(0)}`,
+          `Güncel alış emirleriyle +$${p.instantFloorProfit.toFixed(0)}`
         )
       );
     }
@@ -1638,9 +1647,10 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     // V5 KNAPSACK IDLE-CASH OPTIMIZER:
     // If buying q1 leaves >= $25 AND >= 12% of budget sitting idle, find the best Lane 2 to deploy it!
     let knapsackLane2 = null;
-    const idleCash = p.c1.cashLeftAfterLeg1 || 0;
+    const idleCash = Math.max(0, p.c1.cashLeftAfterLeg1 - p.c1.buyReserveUsd);
     if (!filters._isSubKnapsack && idleCash >= 25 && idleCash >= cap * 0.12) {
-      const subItems = items.filter((it) => it.n !== p.leg1.item.n);
+      const used = new Set([p.leg1, p.leg2].map(x => x.item.mhn || x.item.n));
+      const subItems = items.filter(it => !used.has(it.mhn || it.n));
       const subRes = analyzeCapitalStrategies(subItems, opts, idleCash, {
         style: 'ALL',
         maxQty: Math.min(25, effectiveMaxQ1),
@@ -1649,8 +1659,8 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
         _isSubKnapsack: true
       });
       const subBest = subRes.strategies[0]?.pair;
-      if (subBest && subBest.c1.netProfit >= 4 && subBest.confidenceScore >= 75) {
-        const totalProfit = p.c1.netProfit + subBest.c1.netProfit;
+      if (subBest && subBest.c1.cashOnlyProfitUsd >= 4 && subBest.confidenceScore >= 75) {
+        const totalProfit = p.c1.cashOnlyProfitUsd + subBest.c1.cashOnlyProfitUsd;
         const totalRoiPct = (totalProfit / cap) * 100;
         const totalDeployedPct = ((p.c1.spentM1 + subBest.c1.spentM1) / cap) * 100;
         knapsackLane2 = {
@@ -1663,14 +1673,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
       }
     }
 
-    let splitHint = '';
-    if (!knapsackLane2 && cap >= 350 && altFast && altFast.pair.leg1.item.n !== p.leg1.item.n) {
-      splitHint = bi(
-        `Pro Split: 65% in ${p.leg1.item.n} (top profit) + 35% in ${altFast.pair.leg1.item.n} (instant liquidity).`,
-        `Akıllı Dağılım: %65 ${p.leg1.item.n} (yüksek kâr) + %35 ${altFast.pair.leg1.item.n} (anında likidite).`
-      );
-    }
-
+    const splitHint = '';
     agentBrief = {
       strategy: topStrat,
       pair: p,
@@ -1704,7 +1707,7 @@ export function findBestExitsForLeg1(items, leg1Ctx, opts, capitalUsd = 200, lim
   if (!Array.isArray(items) || items.length === 0 || !leg1Ctx || leg1Ctx.pM1Usd <= 0 || leg1Ctx.pS1Usd <= 0) {
     return [];
   }
-  const cap = Math.max(5, Number(capitalUsd) || 200);
+  const cap = positive(capitalUsd);
   const tier = getCapitalTierInfo(cap);
   const isCSFloat = opts.marketplace !== 'YOUPIN';
   const l1Item = leg1Ctx.item || null;
@@ -1715,12 +1718,12 @@ export function findBestExitsForLeg1(items, leg1Ctx, opts, capitalUsd = 200, lim
     : { stability30: 0.05, isBelowBuff: false, isOverBuff: false, trendStatus: 'STABLE', isAnomalySpread: false };
   const l1Wrap = { item: l1Item || { n: leg1Ctx.name || 'Leg 1' }, m: l1Metrics, vel: l1Vel };
 
-  const minL2Price = Math.min(Math.max(tier.minL2Price, cap / 45), cap * 0.45);
+  const minL2Price = Math.min(25, Math.max(tier.minL2Price, cap / 45), cap * 0.45);
   const maxL2Price = Math.max(tier.maxL2Price, cap * 1.25, 1900);
   const rawExits = [];
 
   for (const item of items) {
-    if (item.n.toLowerCase() === l1NameLower) continue;
+    if ((item.mhn || item.n).toLowerCase() === (l1Item?.mhn || l1NameLower).toLowerCase()) continue;
     if (item.sEst || item.isGem || item.phPrem) continue;
     const qty = Number(item.q) || 0;
     if (isCSFloat && qty < 12) continue;
@@ -1734,11 +1737,13 @@ export function findBestExitsForLeg1(items, leg1Ctx, opts, capitalUsd = 200, lim
     if (vel.isKnifeOrGlove && !(cap >= 1500 && vel.sold7d >= 8 && qty >= 60)) continue;
     if (vel.bidAskPct > 0 && vel.bidAskPct < (isCSFloat ? 83 : 88)) continue;
     if (m.leg2LossPct < 3.0 && !(vel.tier === 'A' && vel.mktVol >= 150 && m.leg2LossPct >= 0.5)) continue;
-    if (m.leg2LossPct > 15.5) continue;
+    if (m.leg2LossPct > (cap >= 1500 ? 23 : 15.5)) continue;
     if (m.steamUsd < minL2Price || m.steamUsd > maxL2Price) continue;
 
     const sim = computeLoopMetrics({
       capitalUsd: cap,
+      maxEntryQty: leg1Ctx.maxEntryQty || Infinity,
+      acquisitionListings: l1Item?.q || 0, exitListings: qty, useBuyOrderForLeg2: opts.useBuyOrderForLeg2,
       pM1Usd: leg1Ctx.pM1Usd,
       pS1Usd: leg1Ctx.pS1Usd,
       pS2Usd: m.steamUsd,
@@ -1751,24 +1756,15 @@ export function findBestExitsForLeg1(items, leg1Ctx, opts, capitalUsd = 200, lim
     });
     const c1 = sim.firstCycle;
     if (c1.q1 <= 0 || c1.q2 <= 0) continue;
-    if (c1.q2 > (cap >= 1500 ? 60 : 40)) continue;
+    if (hasCurrentSteamAsk(item) && item.stSellCnt > 0 && c1.q2 > item.stSellCnt) continue;
+    if (c1.cashOnlyProfitUsd <= 0 || c1.q2 > Math.min(getSaleCapacity(item, opts.marketplace, 2).qty, cap >= 1500 ? 60 : 40)) continue;
+    if (l1Item && c1.q1 > getSaleCapacity(l1Item, opts.marketplace, 1).qty) continue;
 
     const reality = estimateExecutionReality(sim, l1Item, item, opts);
     const avgDays = (reality.minDays + reality.maxDays) / 2;
-    const slip2Pct = c1.q2 <= 1 || opts.useBuyOrderForLeg2 ? 0 : Math.min(4.5, 1.5 * Math.sqrt(c1.q2 / Math.max(15, qty || 30)));
-    const slipProfit = c1.netProfit - c1.cashReturnM2 * (slip2Pct / 100);
-    const slipRoi = cap > 0 ? (slipProfit / cap) * 100 : 0;
-
-    const instSell = isCSFloat
-      ? item.cfo > 0
-        ? item.cfo
-        : m.marketSellUsd
-      : item.ypo > 0
-        ? item.ypo
-        : m.marketSellUsd;
-    const instNetM2 = calcNetSellUsd(instSell, opts.sellFeePct, opts.withdrawFeePct);
-    const instM2 = m.steamUsd > 0 ? instNetM2 / m.steamUsd : 0;
-    const instantFloorProfit = Math.round((c1.cashLeftAfterLeg1 + c1.q2 * instNetM2 + c1.steamWallet * instM2 - cap) * 100) / 100;
+    const slipRoi = c1.cashOnlyRoiPct;
+    const instNetM2 = calcNetSellUsd(m.cashBidUsd, opts.sellFeePct, opts.withdrawFeePct);
+    const instantFloorProfit = instNetM2 > 0 ? cent(c1.q2 * instNetM2 - c1.spentM1 - c1.buyReserveUsd) : null;
     const floorRoi = cap > 0 ? (instantFloorProfit / cap) * 100 : 0;
 
     const roi14 = slipRoi * (14 / Math.max(14, avgDays));
@@ -1800,12 +1796,12 @@ export function findBestExitsForLeg1(items, leg1Ctx, opts, capitalUsd = 200, lim
       if (i === j) continue;
       const b = rawExits[j];
       const geAll =
-        b.c1.netProfit >= a.c1.netProfit - 0.01 &&
+        b.c1.cashOnlyProfitUsd >= a.c1.cashOnlyProfitUsd - 0.01 &&
         b.reality.maxDays <= a.reality.maxDays &&
         b.c1.q2 <= a.c1.q2 &&
         b.vel.score >= a.vel.score - 2;
       const gtOne =
-        b.c1.netProfit > a.c1.netProfit + 0.25 ||
+        b.c1.cashOnlyProfitUsd > a.c1.cashOnlyProfitUsd + 0.25 ||
         b.reality.maxDays < a.reality.maxDays ||
         b.c1.q2 < a.c1.q2 ||
         b.vel.score > a.vel.score + 2;
@@ -1814,7 +1810,7 @@ export function findBestExitsForLeg1(items, leg1Ctx, opts, capitalUsd = 200, lim
     return true;
   });
 
-  pareto.sort((a, b) => b.score - a.score);
+  pareto.sort((a, b) => b.c1.cashOnlyProfitUsd - a.c1.cashOnlyProfitUsd || b.score - a.score);
   return pareto.slice(0, limit);
 }
 

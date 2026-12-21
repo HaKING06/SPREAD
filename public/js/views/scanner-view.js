@@ -107,7 +107,7 @@ export function initScannerView(app) {
               el(
                 'div',
                 { className: 'pair-mini-sub' },
-                `${money(p.leg1.m.marketBuyUsd)} → ${money(p.leg1.m.steamUsd)} `,
+                `${money(p.leg1.m.marketBuyUsd)} → ${money(p.leg1.m.steamSellUsd)} `,
                 el('span', { className: 'txt-mint' }, `(${fmtPct(p.leg1.m.leg1ProfitPct, true)})`)
               )
             )
@@ -139,7 +139,7 @@ export function initScannerView(app) {
             type: 'button',
             className: 'btn btn-primary btn-sm',
             style: { width: '100%' },
-            onClick: () => app.applyPair(p.leg1.item, p.leg2.item, p.leg1.m, p.leg2.m)
+            onClick: () => app.applyPair(p.leg1.item, p.leg2.item, p.leg1.m, p.leg2.m, p.q1)
           },
           tr ? 'Çifti Hesaplayıcıya Aktar →' : 'Load Pair to Desk →'
         )

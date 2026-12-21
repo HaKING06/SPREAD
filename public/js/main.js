@@ -208,10 +208,10 @@ class SpreadApp {
     this.toast(isTr() ? `"${item.n}" ${legNum}. Yöne aktarıldı.` : `"${item.n}" loaded into Leg ${legNum}.`);
   }
 
-  applyPair(item1, item2, m1, m2) {
+  applyPair(item1, item2, m1, m2, maxEntryQty) {
     this.settings.activeBasket = null;
     this.settings.leg1 = {
-      name: item1.n,
+      name: item1.n, maxEntryQty,
       marketUsd: m1.marketBuyUsd,
       steamUsd: m1.steamSellUsd || m1.steamUsd
     };
@@ -305,6 +305,10 @@ class SpreadApp {
 
   createTrackedCycleFromCalculator() {
     const d = this.latestMetrics;
+    if (d?.basketDetail?.overBudgetUsd > 0 || d?.basketDetail?.overSteamUsd > 0) {
+      this.toast(isTr() ? 'Takibe almadan önce nakit ve Steam bakiyelerini dengele.' : 'Balance cash and Steam funds before tracking.', 'warn');
+      return;
+    }
     if (!d || d.capitalUsd <= 0) {
       this.toast(isTr() ? 'Takibe almak için geçerli bir sermaye girin.' : 'Enter a valid starting capital first.', 'warn');
       return;
@@ -341,9 +345,9 @@ class SpreadApp {
         qty2: c1.q2,
         basketLeg1: b1,
         basketLeg2: b2,
-        expectedEndUsd: Math.round(c1.cashEquivPortfolio * 100) / 100,
-        expectedProfitUsd: Math.round(c1.netProfit * 100) / 100,
-        expectedRoiPct: Math.round(c1.netRoiPct * 100) / 100,
+        expectedEndUsd: Math.round(c1.endCashUsd * 100) / 100,
+        expectedProfitUsd: Math.round(c1.cashOnlyProfitUsd * 100) / 100,
+        expectedRoiPct: Math.round(c1.cashOnlyRoiPct * 100) / 100,
         actualEndUsd: null,
         actualProfitUsd: null,
         note: tr
@@ -380,9 +384,9 @@ class SpreadApp {
       qty2: c1.q2,
       basketLeg1: null,
       basketLeg2: null,
-      expectedEndUsd: Math.round(c1.cashEquivPortfolio * 100) / 100,
-      expectedProfitUsd: Math.round(c1.netProfit * 100) / 100,
-      expectedRoiPct: Math.round(c1.netRoiPct * 100) / 100,
+      expectedEndUsd: Math.round(c1.endCashUsd * 100) / 100,
+      expectedProfitUsd: Math.round(c1.cashOnlyProfitUsd * 100) / 100,
+      expectedRoiPct: Math.round(c1.cashOnlyRoiPct * 100) / 100,
       actualEndUsd: null,
       actualProfitUsd: null,
       note: '',
@@ -419,14 +423,14 @@ class SpreadApp {
       qty2: plan.totalQ2,
       basketLeg1: b1,
       basketLeg2: b2,
-      expectedEndUsd: Math.round(plan.endCashEquivUsd * 100) / 100,
-      expectedProfitUsd: Math.round(plan.netProfitUsd * 100) / 100,
-      expectedRoiPct: Math.round(plan.netRoiPct * 100) / 100,
+      expectedEndUsd: Math.round((s.capitalUsd + plan.cashOnlyProfitUsd) * 100) / 100,
+      expectedProfitUsd: Math.round(plan.cashOnlyProfitUsd * 100) / 100,
+      expectedRoiPct: Math.round(plan.cashOnlyRoiPct * 100) / 100,
       actualEndUsd: null,
       actualProfitUsd: null,
       note: tr
-        ? `Sepet Planı (${plan.k1} Al → ${plan.k2} Sat) • PoP %${plan.risk.popPct} • Taban ${plan.instantFloorProfitUsd == null ? '—' : '$' + plan.instantFloorProfitUsd.toFixed(0)}`
-        : `Basket Plan (${plan.k1} Buy → ${plan.k2} Sell) • PoP ${plan.risk.popPct}% • Floor ${plan.instantFloorProfitUsd == null ? '—' : '$' + plan.instantFloorProfitUsd.toFixed(0)}`,
+        ? `Sepet Planı (${plan.k1} Al → ${plan.k2} Sat) • Güncel emirlerle ${plan.instantFloorProfitUsd == null ? '—' : '$' + plan.instantFloorProfitUsd.toFixed(0)}`
+        : `Basket Plan (${plan.k1} Buy → ${plan.k2} Sell) • At current bids ${plan.instantFloorProfitUsd == null ? '—' : '$' + plan.instantFloorProfitUsd.toFixed(0)}`,
       phase: 1,
       phaseStartedAt: nowIso,
       cycleStartedAt: nowIso,
@@ -825,22 +829,14 @@ class SpreadApp {
       s.leg1 = {
         name: best.leg1.item.n,
         marketUsd: best.leg1.m.marketBuyUsd,
-        steamUsd: best.leg1.m.steamUsd
+        maxEntryQty: best.q1,
+        steamUsd: best.leg1.m.steamSellUsd
       };
       s.leg2 = {
         name: best.leg2.item.n,
         steamUsd: best.leg2.m.steamUsd,
         marketUsd: best.leg2.m.marketSellUsd
       };
-    } else {
-      const rev = this.findItemByName('Revolution Case') || this.items[0];
-      const red = this.findItemByName('AK-47 | Redline (Field-Tested)') || this.items[1];
-      if (rev) {
-        s.leg1 = { name: rev.n, marketUsd: rev.cf || rev.yp || 0.5, steamUsd: rev.s || 0.8 };
-      }
-      if (red) {
-        s.leg2 = { name: red.n, steamUsd: red.s || 20, marketUsd: red.cf || red.yp || 18.2 };
-      }
     }
     this.saveSettings();
   }
@@ -905,7 +901,6 @@ class SpreadApp {
     try {
       this.items = await this.market.loadInitial(this.customItems);
       this.rebuildItemIndex();
-      this.hydrateDefaultPairIfEmpty();
       catalogLoaded = true;
     } catch (err) {
       console.error('[SPREAD] Initial catalog load failed:', err);
@@ -935,6 +930,7 @@ class SpreadApp {
         if (res.marketUpdated || res.fxRates) {
           this.items = res.items;
           this.rebuildItemIndex();
+          this.hydrateDefaultPairIfEmpty();
           this.renderAll();
         }
       })

@@ -1,6 +1,6 @@
 {
   "name": "spread-haking-tr",
-  "version": "12.4.1",
+  "version": "12.5.0",
   "description": "SPREAD (spread.haking.tr) — Live CS2 Two-Way Arbitrage Terminal for CSFloat & Youpin898 <-> Steam Community Market.",
   "type": "module",
   "homepage": "https://spread.haking.tr",
@@ -12,7 +12,7 @@
     "dev": "node server.mjs",
     "start": "node server.mjs",
     "sync": "node scripts/sync-catalog.mjs",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify-cash.mjs && node scripts/verify.mjs"
   },
   "keywords": [
     "cs2",

@@ -15,22 +15,22 @@ export function initAboutView(app) {
     const tr = isTr();
     const isLive = app.market.sourceMode === 'live-edge' || app.market.sourceMode === 'live-local';
     const feeds = app.market.feeds || {};
+    const times = app.market.sourceTimes || {};
+    const age = key => fmtRelativeTime(times[key]);
     const velCount = app.items.filter((i) => (i.v7 || 0) > 0 || (i.mv || 0) > 0).length;
 
     const nodes = [
       {
-        title: tr ? 'CSFloat Canlı + Gerçek Satış Grafiği' : 'CSFloat Live + Real Sales Graph',
-        status: isLive ? (feeds.csfloatLive !== false ? 'OK' : 'FALLBACK') : 'SNAPSHOT',
-        sub: tr
-          ? 'Anlık taban fiyat, buy-order, ilan derinliği + canlı 24s/7g/30g CSFloat satış geçmişi'
-          : 'Live min ask, buy orders, depth + real live 24h/7d/30d CSFloat sales history'
+        title: tr ? 'CSFloat ilanları' : 'CSFloat listings',
+        status: isLive ? (feeds.csfloatLive ? 'OK' : 'FALLBACK') : 'SNAPSHOT',
+        sub: tr ? `İlan kaynağı · ${age('csfloatLive')}. Günlük satış grafiğinden son 24 saat tahmin edilir.`
+          : `Listings · ${age('csfloatLive')}. The last 24 hours are estimated from daily sales.`
       },
       {
-        title: tr ? 'Steam Pazarı Canlı Satış Geçmişi + Emir Defteri' : 'Steam Market Live Sales History + Order Book',
-        status: isLive ? (feeds.steam !== false ? 'OK' : 'FALLBACK') : 'SNAPSHOT',
-        sub: tr
-          ? '1. Adım için gerçek Steam 24s/7g/30g satış geçmişi, son gerçekleşen satış fiyatı, gerçekçi satış hesabı ve anında Steam Buy-Order histogramı'
-          : 'Step 1 real Steam 24h/7d/30d sales history, last actual sale price, realistic clearing-price engine & instant Steam Buy-Order histogram'
+        title: tr ? 'Steam referans fiyatları' : 'Steam reference prices',
+        status: isLive ? (feeds.steam ? 'OK' : 'FALLBACK') : 'SNAPSHOT',
+        sub: tr ? `Kaynak · ${age('steam')}. Seçilen ürünlerde güncel ilanlar ve aynı aşınma sınıfının satışları ayrıca sorgulanır.`
+          : `Source · ${age('steam')}. Asks and matching wear sales are queried separately for selected items.`
       },
       {
         title: tr ? 'Buff163 Küresel Nakit Referansı' : 'Buff163 Global Cash Anchor',
@@ -48,22 +48,19 @@ export function initAboutView(app) {
         title: tr ? 'SPREAD Agent • Plan karşılaştırması' : 'SPREAD Agent • Plan comparison',
         status: 'OK',
         sub: tr
-          ? 'Tekli plan, karma sepet, kasa sepeti ve ayrı yarım bütçeler. Tahmini net, nakit ve stres sonuçları ayrı gösterilir.'
-          : 'Single routes, mixed baskets, case baskets and independent half-budget plans. Estimated net, cash and stress are shown separately.'
+          ? 'Tekli plan, karma sepet, kasa sepeti ve ayrı yarım bütçeler. Nakit kârı, fiyat stresi ve 500 senaryo ortalaması ayrı gösterilir.'
+          : 'Single routes, mixed baskets, case baskets and independent half-budget plans. Cash profit, price stress and 500-scenario averages are shown separately.'
       },
       {
-        title: tr ? 'Youpin898 Canlı Emir Defteri + Direkt ID' : 'Youpin898 Live Order Book + Direct IDs',
-        status: isLive ? (feeds.youpin !== false ? 'OK' : 'FALLBACK') : 'SNAPSHOT',
-        sub: tr
-          ? `Canlı Youpin898 Ask + Alım Emri (Buy-Order), direkt skin linkleri (templateId) • 1 USD = ₺${app.market.fxRates.TRY.toFixed(2)} | ¥${app.market.fxRates.CNY.toFixed(2)}`
-          : `Live Youpin898 Ask + Highest Buy-Order, direct skin deep-links (templateId) • 1 USD = ₺${app.market.fxRates.TRY.toFixed(2)} | ¥${app.market.fxRates.CNY.toFixed(2)}`
+        title: tr ? 'Youpin898 referans fiyatları' : 'Youpin898 reference prices',
+        status: isLive ? (feeds.youpin ? 'OK' : 'FALLBACK') : 'SNAPSHOT',
+        sub: tr ? `İlan ve emir referansı · ${age('youpin')}` : `Ask and bid reference · ${age('youpin')}`
       },
       {
-        title: tr ? 'Skinport + Market.CSGO + ByMykel' : 'Skinport + Market.CSGO + ByMykel',
-        status: 'OK',
-        sub: tr
-          ? `${velCount.toLocaleString('tr-TR')} eşya için hacim göstergesi • Son senkronizasyon: ${fmtRelativeTime(app.market.updatedAt)}`
-          : `${velCount.toLocaleString('en-US')} items with volume indicators • Last sync: ${fmtRelativeTime(app.market.updatedAt)}`
+        title: tr ? 'Skinport hacim verisi' : 'Skinport sales volume',
+        status: isLive ? (feeds.skinport ? 'OK' : 'FALLBACK') : 'SNAPSHOT',
+        sub: tr ? `Kaynak · ${age('skinport')}. ${velCount} üründe en az bir hacim göstergesi var.`
+          : `Source · ${age('skinport')}. ${velCount} items have at least one volume indicator.`
       }
     ];
 

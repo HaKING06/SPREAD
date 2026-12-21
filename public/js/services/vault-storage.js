@@ -105,6 +105,7 @@ export function validateSettings(raw) {
     splitSellCount: Math.floor(clampNumber(s.splitSellCount, 0, MAX_EXIT_PRODUCTS, 0)),
     activeBasket,
     leg1: {
+      maxEntryQty: s.leg1?.maxEntryQty > 0 ? Math.floor(clampNumber(s.leg1.maxEntryQty, 1, 1000000, 1)) : undefined,
       name: cleanText(s.leg1?.name || DEFAULT_SETTINGS.leg1.name, 120),
       marketUsd: clampNumber(s.leg1?.marketUsd, 0, 100000, 0),
       steamUsd: clampNumber(s.leg1?.steamUsd, 0, 100000, 0)

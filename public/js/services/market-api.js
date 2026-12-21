@@ -8,9 +8,9 @@ import { DEFAULT_FX_RATES } from '../core/config.js';
 const VERIFY_TTL_MS = 15 * 60 * 1000;
 const VERIFY_RETRY_MS = 60 * 1000;
 const VERIFIED_STEAM_FIELDS = [
-  'st24', 'st24Checked', 'stHist', 'st7', 'st30', 'stLast', 'stLastH',
+  'st24', 'st24Checked', 'st24VerifiedAt', 'stHist', 'st7', 'st30', 'stLast', 'stLastH',
   'stAvg7', 'stAvg30', 'stPeakDay30', 'stMedian30', 'stReal', 'stSales', 'stMed', 'stBuyOrd',
-  'stHistoryScope', 'stSellOrd', 'stSellCnt', 'stBuyCnt', 'stVerifiedAt', 'stAskVerifiedAt'
+  'stHistoryVerifiedAt', 'stPeakDay7', 'stHistoryScope', 'stSellOrd', 'stSellCnt', 'stBuyCnt', 'stVerifiedAt', 'stAskVerifiedAt'
 ];
 
 async function fetchJsonSafe(url, timeoutMs = 12000) {
@@ -66,6 +66,14 @@ function mergeCatalogAndPrices(catalogItems, priceMap, customItems = []) {
     seen.add(meta.n);
     merged.push({
       ...meta,
+      steamWindowDays: p.steamWindowDays || 0,
+      stHistoryVerifiedAt: p.stHistoryVerifiedAt,
+      stPeakDay7: p.stPeakDay7 || 0,
+      cfPeakDay7: p.cfPeakDay7 || 0,
+      cfPeakDay30: p.cfPeakDay30 || 0,
+      volumeSource: p.volumeSource || 'snapshot',
+      cfQuoteSource: p.cfQuoteSource || 'snapshot',
+      ypQuoteSource: p.ypQuoteSource || 'snapshot',
       s: Number(p.s) || 0,
       s7: Number(p.s7) || Number(p.s) || 0,
       s30: Number(p.s30) || Number(p.s) || 0,
@@ -90,6 +98,7 @@ function mergeCatalogAndPrices(catalogItems, priceMap, customItems = []) {
       cfVerifiedAt: Number(p.cfVerifiedAt) || 0,
       st24: Number(p.st24) || 0,
       st24Checked: Boolean(p.st24Checked),
+      st24VerifiedAt: p.st24VerifiedAt,
       stHist: Boolean(p.stHist),
       stHistoryScope: p.stHistoryScope || null,
       stVerifiedAt: Number(p.stVerifiedAt) || 0,
@@ -122,10 +131,12 @@ export class MarketService {
     this.priceMap = {};
     this.fxRates = { ...DEFAULT_FX_RATES };
     this.sourceMode = 'loading';
+    this.sourceTimes = {};
     this.updatedAt = null;
     this.fxUpdatedAt = null;
     this.feeds = {};
     this.steamLiveCache = new Map();
+    this.syncGeneration = 0;
   }
 
   async loadInitial(customItems = []) {
@@ -146,38 +157,44 @@ export class MarketService {
   }
 
   async syncLive(customItems = [], forceRefresh = false) {
+    const generation = ++this.syncGeneration;
     const [marketRes, fxRes] = await Promise.allSettled([
-      fetchJsonSafe(`/api/market${forceRefresh ? '?refresh=1' : ''}`, 18000),
+      fetchJsonSafe(`/api/market?v=7${forceRefresh ? '&refresh=1' : ''}`, 18000),
       this.fetchLiveFx()
     ]);
 
     let marketUpdated = false;
-    if (marketRes.status === 'fulfilled' && marketRes.value?.ok && marketRes.value?.prices) {
-      const incoming = marketRes.value.prices;
-      const mergedPrices = { ...this.priceMap };
-      for (const [k, val] of Object.entries(incoming)) {
-        const prev = mergedPrices[k] || {};
-        mergedPrices[k] = {
-          ...prev,
-          ...val,
-          ...(prev.stVerifiedAt > 0 && Date.now() - prev.stVerifiedAt < VERIFY_TTL_MS
-            ? Object.fromEntries(VERIFIED_STEAM_FIELDS.map((field) => [field, prev[field]]))
-            : {}),
-          sEst: val.sEst ?? (val.s > 0 ? 0 : prev.sEst) ?? 0,
-          b: val.b || prev.b || 0,
-          bo: val.bo || prev.bo || 0,
-          v24: val.v24 || prev.v24 || 0,
-          v7: val.v7 || prev.v7 || 0,
-          v30: val.v30 || prev.v30 || 0,
-          vm: val.vm || prev.vm || 0,
-          mv: val.mv || prev.mv || 0
-        };
+    const fresh = ts => ts > 0 && Date.now() - ts >= -120000 && Date.now() - ts < VERIFY_TTL_MS;
+    const payload = marketRes.status === 'fulfilled' ? marketRes.value : null;
+    if (generation === this.syncGeneration && payload?.ok && fresh(Date.parse(payload.updatedAt))
+      && payload.prices && Object.keys(payload.prices).length && payload.feeds?.steam) {
+      const mergedPrices = Object.create(null);
+      for (const [k, val] of Object.entries(payload.prices)) {
+        if (!val || !(val.s > 0) || !(val.cf > 0 || val.yp > 0)) continue;
+        const prev = this.priceMap[k];
+        const next = { ...val };
+        // Preserve only individual verified records, never a missing upstream price
+        // or an old volume when the new observation is zero.
+        if (fresh(prev?.stVerifiedAt) || fresh(prev?.st24VerifiedAt)) {
+          for (const field of VERIFIED_STEAM_FIELDS) if (prev[field] != null) next[field] = prev[field];
+        }
+        if (fresh(prev?.cfVerifiedAt)) {
+          for (const field of ['cf24','cf7','cf30','cfPeakDay7','cfPeakDay30','cfAvg7','cfVerifiedAt']) next[field] = prev[field];
+        }
+        mergedPrices[k] = next;
       }
-      this.priceMap = mergedPrices;
-      this.sourceMode = marketRes.value.mode || 'live-edge';
-      this.updatedAt = marketRes.value.updatedAt || new Date().toISOString();
-      this.feeds = marketRes.value.feeds || {};
-      marketUpdated = true;
+      if (Object.keys(mergedPrices).length) {
+        this.priceMap = mergedPrices;
+        this.sourceTimes = payload.sourceTimes || {};
+        this.sourceMode = payload.mode || 'live-edge';
+        this.updatedAt = payload.updatedAt;
+        this.feeds = payload.feeds || {};
+        marketUpdated = true;
+      }
+    }
+    if (generation === this.syncGeneration && !marketUpdated) {
+      this.sourceMode = 'snapshot';
+      this.feeds = {};
     }
 
     if (fxRes.status === 'fulfilled' && fxRes.value) {
@@ -199,11 +216,11 @@ export class MarketService {
    * (Highest Buy Order + Active Sell Wall!) AND CSFloat Sales History (in CSFLOAT mode only)
    * for up to 6 active desk / basket / top strategy items.
    */
-  async verifySteamLive(names = [], liveItemsRef = null, marketplace = 'CSFLOAT') {
+  async verifySteamLive(names = [], liveItemsRef = null, marketplace = 'CSFLOAT', retry = false) {
     const mkt = marketplace === 'YOUPIN' ? 'YOUPIN' : 'CSFLOAT';
     const unique = Array.from(new Set(names.filter(Boolean))).slice(0, 6);
     const cacheKeyOf = (n) => `${mkt}:${n}`;
-    const missing = unique.filter((n) => (this.steamLiveCache.get(cacheKeyOf(n))?.expiresAt || 0) <= Date.now());
+    const missing = unique.filter((n) => retry || (this.steamLiveCache.get(cacheKeyOf(n))?.expiresAt || 0) <= Date.now());
     if (missing.length > 0) {
       try {
         const params = [];
@@ -212,11 +229,13 @@ export class MarketService {
           params.push(`name=${encodeURIComponent(n)}`);
           params.push(`nid=${Number(refIt?.nid) || 0}`);
         }
-        const res = await fetchJsonSafe(`/api/steam-verify?v=9&mkt=${mkt}&${params.join('&')}`, 9000);
+        const res = await fetchJsonSafe(`/api/steam-verify?v=10&mkt=${mkt}&${params.join('&')}`, 9000);
         if (res?.ok && res.items) {
           for (const [k, v] of Object.entries(res.items)) {
-            const fetchedAt = Date.parse(res.updatedAt) || Date.now();
-            const ttl = v.live || v.csfloat?.live ? VERIFY_TTL_MS : VERIFY_RETRY_MS;
+            const fetchedAt = Date.parse(res.updatedAt);
+            if (!missing.includes(k) || !v || !Number.isFinite(fetchedAt) || fetchedAt > Date.now() + 120000
+              || fetchedAt < (this.steamLiveCache.get(cacheKeyOf(k))?.fetchedAt || 0)) continue;
+            const ttl = v.histLive && (mkt === 'YOUPIN' || v.csfloat?.live) ? VERIFY_TTL_MS : VERIFY_RETRY_MS;
             this.steamLiveCache.set(cacheKeyOf(k), { record: v, fetchedAt, expiresAt: fetchedAt + ttl });
           }
         }
@@ -249,12 +268,14 @@ export class MarketService {
           const liveAsk = Number(rec.steamSellOrderUsd) || Number(rec.lowestUsd) || 0;
           const patch = {
             ...(canApply24
-              ? { st24: Math.max(0, Math.round(liveVol24), hasValidHist ? 0 : prevTape24), st24Checked: true }
+              ? { st24: Math.max(0, Math.round(liveVol24), hasValidHist ? 0 : prevTape24), st24Checked: true, st24VerifiedAt: entry.fetchedAt }
               : {}),
             ...(hasValidHist
               ? {
                 stHist: true,
                 stHistoryScope: rec.historyScope,
+                stHistoryVerifiedAt: entry.fetchedAt,
+                stPeakDay7: rec.peakDay7 || 0,
                 stVerifiedAt: entry.fetchedAt,
                 st7: Math.max(Number(rec.sold7d) || 0, Number(rec.volume24h) || 0),
                 st30: Math.max(Number(rec.sold30d) || 0, Number(rec.sold7d) || 0),
@@ -287,13 +308,15 @@ export class MarketService {
               patch.st30 = patch.st7 || Number(prevRef.st7) || 0;
             }
           }
-          if (this.priceMap[n]) Object.assign(this.priceMap[n], patch);
-          if (it) Object.assign(it, patch);
+          if (this.priceMap[n] && !(this.priceMap[n].stVerifiedAt > entry.fetchedAt)) Object.assign(this.priceMap[n], patch);
+          if (it && !(it.stVerifiedAt > entry.fetchedAt)) Object.assign(it, patch);
         }
         // Hydrate live CSFloat sales ONLY when CSFloat data was requested & returned
         if (mkt === 'CSFLOAT' && rec.csfloat?.live) {
           const cashHistory = {
             cf24: rec.csfloat.sold24h,
+            cfPeakDay7: rec.csfloat.peakDay7 || 0,
+            cfPeakDay30: rec.csfloat.peakDay30 || 0,
             cf7: rec.csfloat.sold7d,
             cf30: rec.csfloat.sold30d,
             cfAvg7: rec.csfloat.avg7Usd,

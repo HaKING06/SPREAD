@@ -22,6 +22,7 @@ const UPSTREAM = {
   steam: 'https://prices.csgotrader.app/latest/steam.json',
   youpin: 'https://prices.csgotrader.app/latest/youpin898.json',
   marketCsgo: 'https://market.csgo.com/api/v2/prices/USD.json',
+  skinport: 'https://api.skinport.com/v1/sales/history?app_id=730&currency=USD',
   fx: 'https://open.er-api.com/v6/latest/USD'
 };
 
@@ -36,16 +37,68 @@ function parseSteamNumber(str) {
   return Number.isFinite(v) ? v : 0;
 }
 
-async function fetchJsonWithTimeout(url, timeoutMs = 12000) {
+const count = (value) => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : 0;
+const price = (value) => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0;
+
+// The full Skinport array exceeds 20 MB uncompressed. Decode batches of
+// complete rows, retaining only the fields needed for the matching variant.
+async function readSkinport(response) {
+  const rows = new Map();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  const append = (chunk) => {
+    for (const row of JSON.parse(chunk)) {
+      if (!row?.market_hash_name || row.currency !== 'USD') continue;
+      const key = row.version ? row.market_hash_name + ' - ' + row.version : row.market_hash_name;
+      const v24 = row.last_24_hours?.volume;
+      const v7 = row.last_7_days?.volume;
+      const v30 = row.last_30_days?.volume;
+      if (![v24, v7, v30].every(Number.isSafeInteger) || v24 < 0 || v24 > v7 || v7 > v30) continue;
+      rows.set(key, { v24, v7, v30, vm: price(row.last_7_days.median) || price(row.last_30_days.median) });
+    }
+  };
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      if (done) {
+        append(pending);
+        return rows;
+      }
+      const end = pending.lastIndexOf('},{"market_hash_name":');
+      if (end >= 0) {
+        append(pending.slice(0, end + 1) + ']');
+        pending = '[' + pending.slice(end + 2);
+      }
+      if (pending.length > 1024 * 1024) throw new Error('Unexpected sales history format');
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function fetchJsonWithTimeout(url, timeoutMs = 12000, source = null, sourceTimes = null) {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'SpreadTerminal-Worker/1.2 (+https://spread.haking.tr)' }
+      headers: {
+        'User-Agent': 'SpreadTerminal-Worker/1.2 (+https://spread.haking.tr)',
+        ...(source === 'skinport' ? { 'Accept-Encoding': 'br' } : {})
+      }
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    if (!sourceTimes) return await res.json();
+    const now = Date.now();
+    const modified = Date.parse(res.headers.get('last-modified'));
+    const observed = Math.min(now, modified || now - count(res.headers.get('age')) * 1000);
+    const maxHours = source === 'csfloatLive' ? 1 : source === 'skinport' ? 24 : 36;
+    if (now - observed > maxHours * 3600000) throw new Error('Stale feed');
+    const result = source === 'skinport' ? await readSkinport(res) : await res.json();
+    sourceTimes[source] = new Date(observed).toISOString();
+    return result;
   } finally {
     clearTimeout(id);
   }
@@ -82,8 +135,8 @@ function expandSearchTokens(normQ) {
 async function handleApiMarket(request, env, ctx) {
   const url = new URL(request.url);
   const forceRefresh = url.searchParams.get('refresh') === '1';
-  const cache = caches.default;
-  const cacheKey = new Request(url.origin + '/api/market?v=6', { method: 'GET' });
+  const cache = ctx.cache || caches.default;
+  const cacheKey = new Request(url.origin + '/api/market?v=7', { method: 'GET' });
 
   if (!forceRefresh) {
     try {
@@ -102,15 +155,18 @@ async function handleApiMarket(request, env, ctx) {
     const catalogReq = new Request(url.origin + '/data/catalog.json');
     const snapReq = new Request(url.origin + '/data/market-snapshot.json');
 
-    const [catalogRes, snapRes, cfLiveRes, cfOrdRes, buffRes, steamRes, ypRes, mcsRes] = await Promise.allSettled([
+    const sourceTimes = {};
+    const fetchFeed = (name, source = name) => fetchJsonWithTimeout(UPSTREAM[name], 12000, source, sourceTimes);
+    const [catalogRes, snapRes, cfLiveRes, cfOrdRes, buffRes, steamRes, ypRes, mcsRes, spRes] = await Promise.allSettled([
       env.ASSETS.fetch(catalogReq),
       env.ASSETS.fetch(snapReq),
-      fetchJsonWithTimeout(UPSTREAM.csfloatLive, 12000),
-      fetchJsonWithTimeout(UPSTREAM.csfloatOrders, 12000),
-      fetchJsonWithTimeout(UPSTREAM.buff163, 12000),
-      fetchJsonWithTimeout(UPSTREAM.steam, 12000),
-      fetchJsonWithTimeout(UPSTREAM.youpin, 12000),
-      fetchJsonWithTimeout(UPSTREAM.marketCsgo, 12000)
+      fetchFeed('csfloatLive'),
+      fetchFeed('csfloatOrders'),
+      fetchFeed('buff163'),
+      fetchFeed('steam'),
+      fetchFeed('youpin'),
+      fetchFeed('marketCsgo', 'marketVol'),
+      fetchFeed('skinport')
     ]);
 
     if (catalogRes.status !== 'fulfilled' || !catalogRes.value.ok) {
@@ -118,7 +174,10 @@ async function handleApiMarket(request, env, ctx) {
     }
 
     const catalog = await catalogRes.value.json();
-    const baseSnap = snapRes.status === 'fulfilled' && snapRes.value.ok ? await snapRes.value.json() : { prices: {} };
+    const skinport = spRes.status === 'fulfilled' ? spRes.value : new Map();
+    const baseSnap = !skinport.size && snapRes.status === 'fulfilled' && snapRes.value.ok
+      ? await snapRes.value.json().catch(() => ({})) : {};
+    if (baseSnap.updatedAt) sourceTimes.snapshot = baseSnap.updatedAt;
     const cfLiveArr = cfLiveRes.status === 'fulfilled' && Array.isArray(cfLiveRes.value) ? cfLiveRes.value : [];
     const cfOrdObj = cfOrdRes.status === 'fulfilled' && cfOrdRes.value ? cfOrdRes.value : {};
     const buffObj = buffRes.status === 'fulfilled' && buffRes.value ? buffRes.value : {};
@@ -128,10 +187,10 @@ async function handleApiMarket(request, env, ctx) {
 
     const cfLiveMap = new Map();
     for (const row of cfLiveArr) {
-      if (row && typeof row.market_hash_name === 'string' && Number.isFinite(row.min_price)) {
+      if (row && typeof row.market_hash_name === 'string' && count(row.min_price) && count(row.quantity)) {
         cfLiveMap.set(row.market_hash_name, {
           minUsd: row.min_price / 100,
-          qty: Number(row.quantity) || 0
+          qty: count(row.quantity)
         });
       }
     }
@@ -139,23 +198,28 @@ async function handleApiMarket(request, env, ctx) {
     const mcsMap = new Map();
     for (const row of mcsItems) {
       if (row && typeof row.market_hash_name === 'string') {
-        mcsMap.set(row.market_hash_name, Number(row.volume) || 0);
+        mcsMap.set(row.market_hash_name, count(row.volume));
       }
     }
 
     const prices = {};
     let liveCount = 0;
+    let steamCount = 0;
+    let youpinCount = 0;
+    let cfOrderCount = 0;
+    let buffCount = 0;
+    let volumeCount = 0;
 
     for (const item of catalog.items || []) {
       const key = item.n;
       const baseMhn = item.mhn || item.n;
       const ph = item.ph || '';
-      const prev = baseSnap.prices?.[key] || {};
+      const volume = skinport.get(key) || baseSnap.prices?.[key];
       const st = steamObj[baseMhn];
-      const st24 = Number(st?.last_24h) || 0;
-      const st7 = Number(st?.last_7d) || 0;
-      const st30 = Number(st?.last_30d) || 0;
-      const st90 = Number(st?.last_90d) || 0;
+      const st24 = price(st?.last_24h);
+      const st7 = price(st?.last_7d);
+      const st30 = price(st?.last_30d);
+      const st90 = price(st?.last_90d);
       const steamUsd = st24 > 0 ? st24 : st7 > 0 ? st7 : st30;
 
       const cfLive = cfLiveMap.get(baseMhn);
@@ -163,49 +227,34 @@ async function handleApiMarket(request, env, ctx) {
       const ypNode = ypObj[baseMhn];
       const bObj = buffObj[baseMhn];
 
-      const baseCfMin = cfLive?.minUsd || Number(cfOrd?.starting_at?.price) || Number(cfOrd?.price) || 0;
-      const baseBuffMin = Number(bObj?.starting_at?.price) || 0;
-      const isGem = Boolean(item.isGem || (ph && GEM_PHASE_SET.has(ph)));
-
-      const cfPrice = ph
-        ? Number(cfOrd?.starting_at?.doppler?.[ph]) || Number(prev.cf) || 0
-        : baseCfMin;
-      const cfQty = ph
-        ? cfLive?.qty > 0
-          ? Math.max(1, Math.round(cfLive.qty * (isGem ? 0.04 : 0.22)))
-          : Number(prev.q) || 0
-        : cfLive?.qty || 0;
-      const cfBuyOrder = ph
-        ? Number(cfOrd?.highest_order?.doppler?.[ph]) || Number(prev.cfo) || 0
-        : Number(cfOrd?.highest_order?.price) || 0;
-      const ypPrice = ph
-        ? Number(ypNode?.starting_at?.doppler?.[ph]) || Number(prev.yp) || 0
-        : Number(ypNode?.starting_at?.price ?? ypNode) || Number(prev.yp) || 0;
-      const ypBuyOrder = ph
-        ? Number(ypNode?.highest_order?.doppler?.[ph]) || Number(prev.ypo) || 0
-        : Number(ypNode?.highest_order?.price) || Number(prev.ypo) || 0;
-      const bPrice = ph
-        ? Number(bObj?.starting_at?.doppler?.[ph]) || Number(prev.b) || 0
-        : baseBuffMin || Number(prev.b) || 0;
-      const bOrder = ph
-        ? Number(bObj?.highest_order?.doppler?.[ph]) || Number(prev.bo) || 0
-        : Number(bObj?.highest_order?.price) || Number(prev.bo) || 0;
-      const rawMv = mcsMap.has(baseMhn) ? mcsMap.get(baseMhn) : Number(prev.mv) || 0;
-      const mv = isGem ? Math.min(rawMv, 5) : rawMv;
-
-      const isEstSteam = steamUsd <= 0 && (item.c === 'Knives' || item.c === 'Gloves' || Boolean(ph)) && (cfPrice > 0 || ypPrice > 0);
-      // CRITICAL: Steam floor for Doppler phases ALWAYS comes from the base cheapest phase, NEVER from Ruby/Sapphire ask!
-      const estBaseRef = ph ? Math.max(baseCfMin, baseBuffMin) : Math.max(cfPrice, bPrice);
-      const effSteamUsd = isEstSteam ? Number(prev.s) || round2(Math.min(1850, estBaseRef * 1.32)) : steamUsd;
+      const quote = (node, side) => price(ph ? node?.[side]?.doppler?.[ph] : node?.[side]?.price);
+      const cfPrice = ph ? quote(cfOrd, 'starting_at') : cfLive?.minUsd || quote(cfOrd, 'starting_at') || price(cfOrd?.price);
+      // Phase-independent supply cannot be offered as executable phase depth.
+      const cfQty = ph ? 0 : cfLive?.qty || 0;
+      const cfBuyOrder = quote(cfOrd, 'highest_order');
+      const ypPrice = quote(ypNode, 'starting_at') || (!ph ? price(ypNode) : 0);
+      const ypBuyOrder = quote(ypNode, 'highest_order');
+      const bPrice = quote(bObj, 'starting_at');
+      const bOrder = quote(bObj, 'highest_order');
+      const mv = ph ? 0 : mcsMap.get(baseMhn) || 0;
+      const effSteamUsd = steamUsd;
 
       if (effSteamUsd > 0 && (cfPrice > 0 || ypPrice > 0)) {
         liveCount += 1;
+        steamCount++;
+        if (ypPrice) youpinCount++;
+        if (cfBuyOrder) cfOrderCount++;
+        if (bPrice) buffCount++;
+        if (skinport.has(key)) volumeCount++;
         prices[key] = {
           s: round2(effSteamUsd),
           s7: round2(st7 || effSteamUsd),
           s30: round2(st30 || effSteamUsd),
           s90: round2(st90 || effSteamUsd),
-          ...(isEstSteam ? { sEst: 1 } : {}),
+          steamWindowDays: st24 ? 1 : st7 ? 7 : 30,
+          cfQuoteSource: cfQty ? 'csfloat' : cfPrice ? 'reference' : 'none',
+          ypQuoteSource: ypPrice ? 'reference' : 'none',
+          volumeSource: volume ? (skinport.has(key) ? 'skinport' : 'snapshot') : 'none',
           cf: cfPrice > 0 ? round2(cfPrice) : 0,
           cfo: cfBuyOrder > 0 ? round2(cfBuyOrder) : 0,
           q: cfQty,
@@ -213,44 +262,28 @@ async function handleApiMarket(request, env, ctx) {
           ypo: ypBuyOrder > 0 ? round2(ypBuyOrder) : 0,
           b: bPrice > 0 ? round2(bPrice) : 0,
           bo: bOrder > 0 ? round2(bOrder) : 0,
-          v24: Number(prev.v24) || 0,
-          v7: Number(prev.v7) || 0,
-          v30: Number(prev.v30) || 0,
-          vm: Number(prev.vm) || 0,
-          mv,
-          ...(prev.stHist
-            ? {
-              stHist: 1,
-              st24: Number(prev.st24) || 0,
-              st24Checked: 1,
-              st7: Number(prev.st7) || 0,
-              st30: Number(prev.st30) || 0,
-              stLast: Number(prev.stLast) || 0,
-              stLastH: Number(prev.stLastH) || 0,
-              stAvg7: Number(prev.stAvg7) || 0,
-              stAvg30: Number(prev.stAvg30) || 0,
-              stReal: Number(prev.stReal) || 0,
-              ...(Array.isArray(prev.stSales) && prev.stSales.length ? { stSales: prev.stSales } : {})
-            }
-            : {}),
-          ...(Number(prev.stBuyOrd) > 0 ? { stBuyOrd: Number(prev.stBuyOrd) } : {}),
-          ...(Number(prev.stSellOrd) > 0 ? { stSellOrd: Number(prev.stSellOrd) } : {}),
-          ...(Number(prev.stSellCnt) > 0 ? { stSellCnt: Number(prev.stSellCnt) } : {})
+          v24: count(volume?.v24),
+          v7: count(volume?.v7),
+          v30: count(volume?.v30),
+          vm: price(volume?.vm),
+          mv
         };
       }
     }
-
+    if (!liveCount) return Response.json({ ok: false, error: 'No matching live prices' }, { status: 503 });
     const payload = {
       ok: true,
       mode: 'live-edge',
       updatedAt: new Date().toISOString(),
+      sourceTimes,
       feeds: {
-        csfloatLive: cfLiveRes.status === 'fulfilled',
-        csfloatOrders: cfOrdRes.status === 'fulfilled',
-        buff163: buffRes.status === 'fulfilled',
-        steam: steamRes.status === 'fulfilled',
-        youpin: ypRes.status === 'fulfilled',
-        marketVol: mcsRes.status === 'fulfilled'
+        csfloatLive: cfLiveMap.size > 0,
+        csfloatOrders: cfOrderCount > 0,
+        buff163: buffCount > 0,
+        steam: steamCount > 0,
+        youpin: youpinCount > 0,
+        marketVol: mcsMap.size > 0,
+        skinport: volumeCount > 0
       },
       count: liveCount,
       prices
@@ -286,19 +319,31 @@ async function handleApiMarket(request, env, ctx) {
  *   2. Real Steam Community Market 24h Volume & Median Price (priceoverview)
  * Accepts up to 6 item names via ?names=Name1|Name2|... (15m Edge cache)
  */
-function parseCsfloatGraph(arr) {
-  if (!Array.isArray(arr) || arr.length === 0) return null;
-  const now = new Date();
-  const utcDayFrac = (now.getUTCHours() + now.getUTCMinutes() / 60) / 24;
-  const todayCnt = Number(arr[0]?.count) || 0;
-  const ydayCnt = Number(arr[1]?.count) || 0;
-  // Rolling 24h count: partial UTC today + remaining fraction of UTC yesterday
-  const rolling24h = Math.max(todayCnt, Math.round(todayCnt + ydayCnt * Math.max(0, 1 - utcDayFrac)));
-  const s7 = arr.slice(0, 7).reduce((a, x) => a + (Number(x?.count) || 0), 0);
-  const s30 = arr.slice(0, 30).reduce((a, x) => a + (Number(x?.count) || 0), 0);
-  const weightedSum = arr.slice(0, 7).reduce((a, x) => a + (Number(x?.avg_price) || 0) * (Number(x?.count) || 0), 0);
-  const avg7Usd = s7 > 0 ? round2(weightedSum / s7 / 100) : 0;
-  return { live: true, sold24h: rolling24h, sold7d: s7, sold30d: s30, avg7Usd };
+export function parseCsfloatGraph(arr, now = Date.now()) {
+  if (!Array.isArray(arr) || !arr.length) return null;
+  const dayMs = 86400000;
+  const days = new Map();
+  let sold7d = 0, sold30d = 0, peakDay7 = 0, peakDay30 = 0, priced = 0, weighted = 0;
+  for (const row of arr) {
+    const day = Date.parse(row?.day);
+    if (!Number.isFinite(day) || day > now || !Number.isSafeInteger(row.count) || row.count < 0) continue;
+    const age = Math.floor(now / dayMs) - Math.floor(day / dayMs);
+    if (days.has(age)) continue;
+    days.set(age, row.count);
+    if (age >= 30) continue;
+    sold30d += row.count;
+    peakDay30 = Math.max(peakDay30, row.count);
+    if (age >= 7) continue;
+    sold7d += row.count;
+    peakDay7 = Math.max(peakDay7, row.count);
+    if (price(row.avg_price)) {
+      priced += row.count;
+      weighted += row.count * row.avg_price;
+    }
+  }
+  if (!days.size) return null;
+  const sold24h = (days.get(0) || 0) + Math.round((days.get(1) || 0) * (1 - now % dayMs / dayMs));
+  return { live: true, sold24h, sold7d, sold30d, peakDay7, peakDay30, avg7Usd: priced ? round2(weighted / priced / 100) : 0 };
 }
 
 function parseSteamSummaryCount(htmlStr) {
@@ -357,9 +402,9 @@ function parseSteamSummaryCount(htmlStr) {
     }
 
     const mkt = (url.searchParams.get('mkt') || 'CSFLOAT').toUpperCase() === 'YOUPIN' ? 'YOUPIN' : 'CSFLOAT';
-    const cache = caches.default;
+    const cache = ctx.cache || caches.default;
     const cacheSig = rawNames.map((n) => `${n}:${nidMap.get(n) || 0}`).join(';;');
-      const cacheKey = new Request(url.origin + `/api/steam-verify?v=9&mkt=${mkt}&k=` + encodeURIComponent(cacheSig), {
+      const cacheKey = new Request(url.origin + `/api/steam-verify?v=10&mkt=${mkt}&k=` + encodeURIComponent(cacheSig), {
         method: 'GET'
       });
 
@@ -389,7 +434,7 @@ function parseSteamSummaryCount(htmlStr) {
               : Promise.resolve(null);
           const stSalesTask = fetchTextWithTimeout(`https://steamcommunity.com/market/listings/730/${enc}`, 7000);
           const cfTask =
-            mkt === 'CSFLOAT'
+            mkt === 'CSFLOAT' && baseQueryName === name
               ? fetchJsonWithTimeout(`https://csfloat.com/api/v1/history/${enc}/graph`, 5000)
               : Promise.resolve(null);
 
@@ -447,6 +492,7 @@ function parseSteamSummaryCount(htmlStr) {
               entry.lastSaleAgeH = parsedHist.lastSaleAgeH;
               entry.avg7Usd = parsedHist.avg7Usd;
               entry.avg30Usd = parsedHist.avg30Usd;
+              entry.peakDay7 = parsedHist.peakDay7;
               entry.peakDay30 = parsedHist.peakDay30;
               entry.median30Usd = parsedHist.median30Usd;
               entry.recentSales = parsedHist.recentSales;
@@ -471,7 +517,7 @@ function parseSteamSummaryCount(htmlStr) {
         })
       );
 
-      const historyTtl = Object.values(results).every((item) => item.histLive) ? STEAM_CACHE_TTL : 60;
+      const historyTtl = rawNames.every(n => results[n]?.histLive && (mkt === 'YOUPIN' || results[n].csfloat?.live)) ? STEAM_CACHE_TTL : 60;
       const response = new Response(
         JSON.stringify({ ok: true, updatedAt: new Date().toISOString(), items: results }),
         {
@@ -494,7 +540,7 @@ function parseSteamSummaryCount(htmlStr) {
 
   async function handleApiFx(request, ctx) {
         const url = new URL(request.url);
-        const cache = caches.default;
+        const cache = ctx.cache || caches.default;
         const cacheKey = new Request(url.origin + '/api/fx?v=1', { method: 'GET' });
 
         try {
@@ -585,7 +631,7 @@ function parseSteamSummaryCount(htmlStr) {
           return Response.json({ ok: true, items: [] });
         }
 
-        const cache = caches.default;
+        const cache = ctx.cache || caches.default;
         const cacheKey = new Request(url.origin + '/api/item-lookup?v=2&q=' + encodeURIComponent(normQ), { method: 'GET' });
         try {
           const cached = await cache.match(cacheKey);
@@ -670,7 +716,10 @@ function parseSteamSummaryCount(htmlStr) {
                 s7: round2(st7 || sharedEffSteam),
                 s30: round2(st30 || sharedEffSteam),
                 s90: round2(st90 || sharedEffSteam),
-                ...(isEstSteam ? { sEst: 1 } : {}),
+                steamWindowDays: st24 ? 1 : st7 ? 7 : 30,
+          cfQuoteSource: cfQty ? 'csfloat' : cfPrice ? 'reference' : 'none',
+          ypQuoteSource: ypPrice ? 'reference' : 'none',
+          volumeSource: volume ? (skinport.has(key) ? 'skinport' : 'snapshot') : 'none',
                 cf: round2(phCf),
                 cfo: round2(Number(cfOrd?.highest_order?.doppler?.[ph]) || 0),
                 q: cfInfo?.q > 0 ? Math.max(1, Math.round(cfInfo.q * (isGem ? 0.04 : 0.22))) : 0,
@@ -707,7 +756,10 @@ function parseSteamSummaryCount(htmlStr) {
             s7: round2(st7 || sharedEffSteam),
             s30: round2(st30 || sharedEffSteam),
             s90: round2(st90 || sharedEffSteam),
-            ...(isEstSteam ? { sEst: 1 } : {}),
+            steamWindowDays: st24 ? 1 : st7 ? 7 : 30,
+          cfQuoteSource: cfQty ? 'csfloat' : cfPrice ? 'reference' : 'none',
+          ypQuoteSource: ypPrice ? 'reference' : 'none',
+          volumeSource: volume ? (skinport.has(key) ? 'skinport' : 'snapshot') : 'none',
             cf: round2(baseCfPrice),
             cfo: round2(Number(cfOrd?.highest_order?.price) || 0),
             q: cfInfo?.q || 0,

@@ -90,7 +90,7 @@
             {
               "@type": "HowToStep",
               "name": "Cash Out on CSFloat / Youpin898 & Compound (Leg 2)",
-              "text": "After the second 7-day trade hold clears, sell back into real cash (M2). When M1 * M2 > 1.00, net cash profit compounds into the next 14-day cycle."
+              "text": "After the second 7-day trade hold clears, sell back into real cash (M2). Check actual purchase costs, fees, residual wallet funds and settlement times."
             }
           ]
         },
@@ -102,7 +102,7 @@
               "name": "What is CS2 Steam arbitrage?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "CS2 Steam arbitrage is a two-way trading loop that profits from the structural price gap between real-cash marketplaces (CSFloat, Youpin898) and the Steam Community Market. Because Steam Wallet funds cannot be withdrawn directly to a bank, skins trade 20%–45% higher on Steam. Traders buy high-spread liquid items for cash, sell on Steam to expand wallet balance (M1), then convert back to cash via low-loss liquid skins (M2). Whenever M1 × M2 exceeds 1.00, the cycle yields net real-cash profit."
+                "text": "CS2 Steam arbitrage is a two-way trading loop that profits from the structural price gap between real-cash marketplaces (CSFloat, Youpin898) and the Steam Community Market. Because Steam Wallet funds cannot be withdrawn directly to a bank, skins trade 20%–45% higher on Steam. Traders buy high-spread liquid items for cash, sell on Steam to expand wallet balance (M1), then convert back to cash via low-loss liquid skins (M2). A positive unit spread can still result in a cash loss after costs and whole-item rounding."
               }
             },
             {
@@ -384,9 +384,9 @@
         <div class="hero-metrics-grid">
           <div>
             <div class="metric-cell-label">
-              <span data-i18n="calc.mult">14-Day Return Multiplier</span>
+              <span data-i18n="calc.mult">Unit multiplier</span>
               <span class="tip-badge" tabindex="0" data-i18n-tip="calc.mult.tip"
-                data-tip="Combined return of Step 1 (Steam boost) × Step 2 (cashout rate). Anything above 1.0000x means net cash profit.">?</span>
+                data-tip="Product of the two conversion rates before whole-unit rounding and slippage.">?</span>
             </div>
             <div class="metric-cell-val">
               <span id="heroMultVal">1.0000x</span>
@@ -397,20 +397,20 @@
 
           <div>
             <div class="metric-cell-label">
-              <span data-i18n="calc.realProfit">Est. Cycle 1 Net Profit</span>
+              <span data-i18n="calc.realProfit">Desk · Est. cash profit</span>
               <span class="tip-badge" tabindex="0" data-i18n-tip="calc.realProfit.tip"
-                data-tip="Realistic net cash profit using whole items. Any leftover Steam Wallet cents are converted to true cash value.">?</span>
+                data-tip="Net cash proceeds less purchases, fees and estimated slippage. Remaining Steam funds are separate.">?</span>
             </div>
             <div id="heroRealProfit" class="metric-cell-val txt-mint">+$0.00</div>
-            <div id="heroRealSub" class="metric-cell-sub" data-i18n="calc.realProfit.sub">Total Cash Value (incl. Steam)
+            <div id="heroRealSub" class="metric-cell-sub" data-i18n="calc.realProfit.sub">Cash after trades
             </div>
           </div>
 
           <div>
             <div class="metric-cell-label">
-              <span data-i18n="calc.breakEven">Safe Exit Loss Limit</span>
+              <span data-i18n="calc.breakEven">Unit break-even</span>
               <span class="tip-badge" tabindex="0" data-i18n-tip="calc.breakEven.tip"
-                data-tip="Maximum cashout discount you can accept in Step 2 and still break even: 1 − (1 / Step 1 Boost).">?</span>
+                data-tip="Theoretical exit discount limit for a fully used wallet, before slippage.">?</span>
             </div>
             <div id="heroBreakEven" class="metric-cell-val">0.00%</div>
             <div id="heroBreakEvenSub" class="metric-cell-sub" data-i18n="calc.breakEven.sub">Max Step 2 cashout
@@ -419,12 +419,12 @@
 
           <div>
             <div class="metric-cell-label">
-              <span data-i18n="calc.monthly">Est. Monthly (2 Cycles)</span>
+              <span data-i18n="calc.monthly">Steam remainder</span>
               <span class="tip-badge" tabindex="0" data-i18n-tip="calc.monthly.tip"
-                data-tip="Estimated 28-day compounded return across 2 back-to-back 14-day trade-hold cycles.">?</span>
+                data-tip="Wallet funds after whole-item purchases. A negative value means the plan cannot be funded.">?</span>
             </div>
             <div id="heroMonthlyRoi" class="metric-cell-val txt-gold">+0.00%</div>
-            <div class="metric-cell-sub" data-i18n="calc.monthly.sub">28 Days • 2 Full Loops</div>
+            <div class="metric-cell-sub" data-i18n="calc.monthly.sub">Excluded from cash profit</div>
           </div>
         </div>
 
@@ -1364,8 +1364,7 @@
             </div>
             <div class="checklist-row">
               <span class="check-dot">3</span>
-              <div><strong>Nakit Eşdeğeri Matematiği:</strong> Steam cüzdanında kalan küsurat 1:1 nakit sayılmaz;
-                <code>M₂</code> dönüşüm oranıyla iskonto edilerek gerçek kâr hesaplanır.
+              <div><strong>Nakit Eşdeğeri Matematiği:</strong> Masada nakit kârına yalnızca planlanan çıkış gelirleri girer. Çok turlu model, kalan Steam bakiyesine ayrıca tahmini değer biçer.
               </div>
             </div>
           </div>
@@ -1420,7 +1419,7 @@
             <summary>1. Yön (Bakiye Büyütme) ile 2. Yön (Nakit Dönüş) farkı nedir?</summary>
             <p>1. Yön, nakit paranı Steam cüzdan bakiyesine çevirirken en yüksek artışı (<code>M₁</code>) hedefler. 2.
               Yön ise büyüyen Steam bakiyesini en az kayıpla (en yüksek <code>M₂</code> ile) tekrar nakde çevirir.
-              <code>M₁ × M₂ &gt; 1.0000</code> olduğunda net nakit kârı oluşur.
+              <code>M₁ × M₂ &gt; 1.0000</code> teorik birim avantajını gösterir. Adet yuvarlaması ve kayma bu avantajı silebilir.
             </p>
           </details>
           <details class="faq-item">
@@ -1542,13 +1541,13 @@
         <h3 style="font-size: 17px;" data-i18n="about.mathTitle">How SPREAD evaluates plans</h3>
         <div class="quant-cards-grid" data-lang-only="en" style="margin-top: 12px;">
           <div class="quant-card"><strong>Compare routes</strong><p>Single mode uses one product per step. Basket mode can use up to five entry and ten exit products. Case, patient and independent half-budget baskets offer different routes.</p></div>
-          <div class="quant-card"><strong>Read the profit figures</strong><p>Estimated net profit includes the modeled value of leftover Steam balance. Cash profit shows the result of the planned cash trades. The price-stress result illustrates adverse prices.</p></div>
-          <div class="quant-card"><strong>Check price evidence</strong><p>When available, the Agent checks completed Steam sales for the exact item and wear. It uses weekly and monthly turnover to size positions. The risk panel shows available evidence and price scenarios.</p></div>
+          <div class="quant-card"><strong>Read the profit figures</strong><p>Estimated cash profit deducts purchase costs, fees and price slippage. Remaining Steam funds are shown separately. Stress tests model adverse prices and fewer exits. Scenario frequencies are not measured odds.</p></div>
+          <div class="quant-card"><strong>Check price evidence</strong><p>When available, the Agent checks completed Steam sales for the exact item and wear. It uses weekly and monthly turnover to size positions. When market-specific data is unavailable, Skinport turnover is a proxy. Verify listings, depth and recent sales before placing orders.</p></div>
         </div>
         <div class="quant-cards-grid hidden" data-lang-only="tr" style="margin-top: 12px;">
           <div class="quant-card"><strong>Planları karşılaştır</strong><p>Tekli plan her adımda bir ürün kullanır. Sepet modunda 5 farklı alım ve 10 farklı çıkış ürünü seçilebilir. Kasa, sabırlı ve bağımsız yarım bütçeli sepetler farklı seçenekler sunar.</p></div>
-          <div class="quant-card"><strong>Kâr rakamlarını oku</strong><p>Tahmini net kâra Steam’de kalan bakiyenin hesaplanan değeri dahildir. Nakit kâr, planlanan nakit işlemlerinin sonucudur. Fiyat stresi, fiyatların aleyhe değiştiği bir senaryoyu gösterir.</p></div>
-          <div class="quant-card"><strong>Fiyat verisini kontrol et</strong><p>Agent, erişebildiğinde aynı ürün ve aşınma sınıfının gerçekleşen Steam satışlarına bakar. Adetleri haftalık ve aylık hacme göre belirler. Risk panelinde kullanılan veri ve fiyat senaryoları görünür.</p></div>
+          <div class="quant-card"><strong>Kâr rakamlarını oku</strong><p>Nakit kârı hesaplarken alış maliyeti, komisyonlar ve tahmini fiyat kayması düşülür. Steam’de kalan bakiye ayrı gösterilir. Stres testi daha kötü fiyatlarla kaç ürün satılabileceğini hesaplar. Kârlı senaryo oranı modelin varsayımlarına bağlıdır.</p></div>
+          <div class="quant-card"><strong>Fiyat verisini kontrol et</strong><p>Agent, erişebildiğinde aynı ürün ve aşınma sınıfının gerçekleşen Steam satışlarına bakar. Adetleri haftalık ve aylık hacme göre belirler. Pazara özel veri yoksa Skinport hacmi tahmin için kullanılır. İşlemden önce ilanları, stokları ve son satışları kontrol et.</p></div>
         </div>
 
         <div class="support-mail-bar" style="margin-top: 16px;">

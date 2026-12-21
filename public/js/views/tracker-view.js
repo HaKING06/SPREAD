@@ -27,7 +27,9 @@ export function initTrackerView(app) {
     completingCycleId = cycle.id;
     const cur = app.settings.currency;
     const fx = app.market.fxRates;
-    actualEndInput.value = fromUsd(cycle.expectedEndUsd, cur, fx).toFixed(2);
+    actualEndInput.value = '';
+    actualEndInput.required = true;
+    actualEndInput.placeholder = isTr() ? 'Gerçek nakit tutarı' : 'Actual cash amount';
     actualNoteInput.value = cycle.note || '';
     const tr = isTr();
     completeSummaryEl.textContent = tr
@@ -55,9 +57,8 @@ export function initTrackerView(app) {
     if (!cyc) return;
 
     const valDisp = parseFloat(actualEndInput.value);
-    const actualEndUsd = Number.isFinite(valDisp) && valDisp >= 0
-      ? toUsd(valDisp, app.settings.currency, app.market.fxRates)
-      : cyc.expectedEndUsd;
+    if (!Number.isFinite(valDisp) || valDisp < 0) return;
+    const actualEndUsd = toUsd(valDisp, app.settings.currency, app.market.fxRates);
 
     cyc.phase = 3;
     cyc.actualEndUsd = Math.round(actualEndUsd * 100) / 100;
@@ -111,7 +112,7 @@ export function initTrackerView(app) {
         const elapsed = now - new Date(c.phaseStartedAt).getTime();
         if (elapsed >= SEVEN_DAYS_MS) readyCount += 1;
       } else {
-        realizedProfitUsd += c.actualProfitUsd !== null ? c.actualProfitUsd : c.expectedProfitUsd;
+        if (Number.isFinite(c.actualProfitUsd)) realizedProfitUsd += c.actualProfitUsd;
       }
     }
 
@@ -286,13 +287,13 @@ export function initTrackerView(app) {
             el(
               'div',
               { className: 'cycle-stat' },
-              el('div', { className: 'cycle-stat-lbl' }, c.phase === 3 ? (tr ? 'Gerçekleşen Son' : 'Actual End') : (tr ? 'Hedef Dönüş' : 'Target End')),
+              el('div', { className: 'cycle-stat-lbl' }, c.phase === 3 && c.actualEndUsd !== null ? (tr ? 'Gerçekleşen Son' : 'Actual End') : (tr ? 'Hedef Dönüş' : 'Target End')),
               el('div', { className: 'cycle-stat-val' }, money(displayEnd))
             ),
             el(
               'div',
               { className: 'cycle-stat' },
-              el('div', { className: 'cycle-stat-lbl' }, c.phase === 3 ? (tr ? 'Gerçekleşen Kâr' : 'Realized Profit') : (tr ? 'Beklenen Kâr' : 'Expected Profit')),
+              el('div', { className: 'cycle-stat-lbl' }, c.phase === 3 && c.actualProfitUsd !== null ? (tr ? 'Gerçekleşen Kâr' : 'Realized Profit') : (tr ? 'Beklenen Kâr' : 'Expected Profit')),
               el(
                 'div',
                 { className: `cycle-stat-val ${displayProfit >= 0 ? 'txt-mint' : 'txt-crimson'}` },

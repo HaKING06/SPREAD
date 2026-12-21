@@ -88,6 +88,9 @@ export function buildShareUrl(settings) {
     params.set('b2', encodeBasketLines(settings.activeBasket.leg2, false));
   }
 
+  if (!settings.activeBasket && settings.leg1.maxEntryQty > 0) params.set('q1', String(settings.leg1.maxEntryQty));
+  if (settings.useBuyOrderForLeg2) params.set('bid', '1');
+  if (settings.steamFeeMode === 'CUSTOM') params.set('custom', String(settings.steamCustomFeePct));
   params.set('l1', settings.leg1.name);
   params.set('p1m', String(Math.round(settings.leg1.marketUsd * 100) / 100));
   params.set('p1s', String(Math.round(settings.leg1.steamUsd * 100) / 100));
@@ -151,7 +154,10 @@ export function parseSharedSetupFromUrl(searchStr) {
     steamFeeMode,
     splitMode: hasBasket,
     activeBasket: hasBasket ? { leg1: b1, leg2: b2 } : null,
-    leg1: { name: l1, marketUsd: p1m, steamUsd: p1s },
+    useBuyOrderForLeg2: params.get('bid') === '1',
+    steamCustomFeePct: params.has('custom') ? clampNumber(params.get('custom'), 0, 50, 13.04) : 13.04,
+    leg1: { name: l1, marketUsd: p1m, steamUsd: p1s,
+      maxEntryQty: params.has('q1') ? Math.floor(clampNumber(params.get('q1'), 1, 1000000, 1)) : undefined },
     leg2: { name: l2, steamUsd: p2s, marketUsd: p2m }
   };
 }
@@ -179,7 +185,7 @@ export function buildShareSummaryText(settings, metrics, fxRates, shareUrl) {
       `Sermaye: ${money(metrics.capitalUsd)}`,
       `1. Yön: ${l1Text} (${fmtPct(metrics.leg1ProfitPct, true)})`,
       `2. Yön: ${l2Text} (${fmtPct(metrics.conversionLossPct, false)} kayıp)`,
-      `14 Günlük Tahmini Net Kâr: ${money(c1.netProfit, true)} (${fmtPct(c1.netRoiPct, true)} ROI)`,
+      `Tahmini Nakit Net Kâr: ${money(c1.cashOnlyProfitUsd, true)} (${fmtPct(c1.cashOnlyRoiPct, true)} ROI)`,
       `Canlı incele: ${shareUrl}`
     ].join('\n');
   }
@@ -189,7 +195,7 @@ export function buildShareSummaryText(settings, metrics, fxRates, shareUrl) {
     `Capital: ${money(metrics.capitalUsd)}`,
     `Leg 1: ${l1Text} (${fmtPct(metrics.leg1ProfitPct, true)})`,
     `Leg 2: ${l2Text} (${fmtPct(metrics.conversionLossPct, false)} loss)`,
-    `Est. 14-Day Net Profit: ${money(c1.netProfit, true)} (${fmtPct(c1.netRoiPct, true)} ROI)`,
+    `Est. Cash Net Profit: ${money(c1.cashOnlyProfitUsd, true)} (${fmtPct(c1.cashOnlyRoiPct, true)} ROI)`,
     `Inspect live: ${shareUrl}`
   ].join('\n');
 }

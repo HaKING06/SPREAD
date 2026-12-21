@@ -1,5 +1,12 @@
 # Changelog
 
+## 12.5.0 - 2026-12-21
+
+- Compare estimated cash profit after fees and slippage, excluding residual Steam balances. Preserve single-plan quantity caps across the desk and shared links.
+- Size integer lots against sustained demand, avoid overlapping Steam books and compare an additional basket ranked by stressed cash.
+- Share the Worker between local and live APIs, refresh Skinport turnover, use dated CSFloat sales and discard missing or expired price evidence.
+- Show entry cost, net proceeds, idle wallet funds and sales coverage separately in Turkish and English.
+
 ## 12.4.1 - 2026-12-15
 
 - Serve SPREAD tool routes directly on Cloudflare with route-specific canonical and language links.

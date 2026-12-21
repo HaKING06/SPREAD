@@ -254,6 +254,7 @@ async function main() {
       const altSim = computeLoopMetrics({
         capitalUsd: 800,
         pM1Usd: top800.leg1.m.marketBuyUsd,
+        maxEntryQty: top800.c1.q1, acquisitionListings: top800.leg1.qty, exitListings: altExit.qty,
         pS1Usd: top800.leg1.m.steamSellUsd || top800.leg1.m.steamUsd,
         pS2Usd: altExit.m.steamUsd,
         pM2Usd: altExit.m.marketSellUsd,
@@ -261,7 +262,8 @@ async function main() {
       });
       const altReal = estimateExecutionReality(altSim, top800.leg1.item, altExit.item, { marketplace: 'CSFLOAT' });
       return (
-        altSim.firstCycle.netProfit > top800.c1.netProfit + 0.5 &&
+        altSim.firstCycle.cashOnlyProfitUsd > top800.cashOnlyProfitUsd + 0.5 &&
+        altSim.firstCycle.q2 <= getSaleCapacity(altExit.item, 'CSFLOAT', 2).qty &&
         altReal.maxDays <= top800.reality.maxDays &&
         altSim.firstCycle.q2 <= top800.c1.q2
       );
@@ -273,6 +275,7 @@ async function main() {
         item: top800.leg1.item,
         name: top800.leg1.item.n,
         pM1Usd: top800.leg1.m.marketBuyUsd,
+        maxEntryQty: top800.c1.q1,
         pS1Usd: top800.leg1.m.steamSellUsd || top800.leg1.m.steamUsd
       },
       { marketplace: 'CSFLOAT', buyFeePct: 0, sellFeePct: 2, withdrawFeePct: 0, steamFeeMode: 'EXACT_VALVE', conservativeSteamPrice: true },
@@ -288,10 +291,10 @@ async function main() {
     noFalseFastOnSlow &&
     noParetoSuboptimal800 &&
     fastTurnoverExit800 &&
-    exits800.length >= 2
+    exits800.length >= 1 && exits800.every(x => x.c1.cashOnlyProfitUsd > 0 && x.c1.q2 <= getSaleCapacity(x.item, 'CSFLOAT', 2).qty)
   ) {
     pass(
-      `SPREAD Agent V5.1 True-Turnover Pareto Optimizer verified: $200 (${adv.strategies.length} strats) | $800 Top=${top800.leg1.item.n} -> ${top800.c1.q2}x ${top800.leg2.item.n} (+$${top800.c1.netProfit.toFixed(2)}, 7d:${top800.leg2.vel.sold7d}, floor:+$${top800.instantFloorProfit.toFixed(2)}) | ${exits800.length} Pareto exits.`
+      `SPREAD Agent V5.1 True-Turnover Pareto Optimizer verified: $200 (${adv.strategies.length} strats) | $800 Top=${top800.leg1.item.n} -> ${top800.c1.q2}x ${top800.leg2.item.n} (+$${top800.c1.netProfit.toFixed(2)}, 7d:${top800.leg2.vel.sold7d}, floor:+$${top800.instantFloorProfit?.toFixed(2) ?? 'unavailable'}) | ${exits800.length} Pareto exits.`
     );
   } else {
     fail(
@@ -412,7 +415,7 @@ async function main() {
     if (split?.budgets.join() === '2500,2500'
       && split.plans.every((route, i) => route.totalSpentUsd <= split.budgets[i] && route.totalSteamUsedUsd <= route.totalNetSteamUsd)
       && [...keys(split.plans[0])].every((key) => !keys(split.plans[1]).has(key))
-      && Math.abs(split.profitUsd - split.plans.reduce((total, route) => total + route.slippageAdjProfitUsd, 0)) < 0.01) {
+      && Math.abs(split.profitUsd - split.plans.reduce((total, route) => total + route.cashOnlyProfitUsd, 0)) < 0.01) {
       pass('Two half-budget routes share no products and preserve independent cash and Steam wallets.');
     } else {
       fail('Parallel basket budgets, independent products or summed net profit failed to reconcile.');
@@ -430,7 +433,7 @@ async function main() {
       }
     });
     if (plan?.k1 === 5 && plan.k2 === 10 && plan.totalSpentUsd <= 5000
-      && small && middle && large && large.slippageAdjProfitUsd >= Math.max(small.slippageAdjProfitUsd, middle.slippageAdjProfitUsd)
+      && small && middle && large && large.cashOnlyProfitUsd >= Math.max(small.cashOnlyProfitUsd, middle.cashOnlyProfitUsd)
       && large.cashOnlyProfitUsd <= large.slippageAdjProfitUsd + 0.01
       && new Set([...large.leg1Lines, ...large.leg2Lines].map(({ item }) => item.n)).size === large.k1 + large.k2
       && plan.totalSteamUsedUsd <= plan.totalNetSteamUsd
@@ -470,19 +473,17 @@ async function main() {
     } else {
       fail('Strategy basket did not preserve its entry, exit count, cash reserve or stress calculation.');
     }
-    const autoOk =
-      autoBasket800?.plan &&
-      autoBasket800.plan.netProfitUsd > 200 &&
-      autoBasket800.plan.risk.popPct >= 90 &&
-      autoBasket800.plan.deployedCashPct >= 90;
-    const split1x3Ok =
-      split1x3?.plan &&
-      split1x3.plan.k1 === 1 &&
-      split1x3.plan.k2 === 3 &&
-      split1x3.plan.netProfitUsd > 190 &&
-      split1x3.baseline11 &&
-      split1x3.plan.risk.popPct >= 95 &&
-      split1x3.plan.risk.sigma14dPct < 11;
+    // The old absolute dollar targets and utilization floors rewarded an
+    // unsupported lot. Verify every fill, both budgets and realized cash.
+    const validPlan = plan => plan && plan.cashOnlyProfitUsd > 0
+      && plan.totalSpentUsd + plan.buyReserveUsd <= 800.001
+      && plan.totalSteamUsedUsd <= plan.totalNetSteamUsd
+      && Math.abs(plan.totalCashReturnUsd - plan.totalSpentUsd - plan.totalSlipUsd - plan.cashOnlyProfitUsd) < 0.02
+      && plan.leg1Lines.every(l => l.qty > 0 && l.qty <= getSaleCapacity(l.item, 'CSFLOAT', 1).qty)
+      && plan.leg2Lines.every(l => l.qty > 0 && l.qty <= getSaleCapacity(l.item, 'CSFLOAT', 2).qty);
+    const autoOk = validPlan(autoBasket800?.plan);
+    const split1x3Ok = validPlan(split1x3?.plan) && split1x3.plan.k1 === 1 && split1x3.plan.k2 === 3
+      && autoBasket800.plan.cashOnlyProfitUsd >= split1x3.plan.cashOnlyProfitUsd;
     if (autoOk && split1x3Ok) {
       // V6.1 Full Desk Basket Math, Vault Persistence & Share URL Roundtrip Check
       const deskBasket = {
@@ -491,8 +492,8 @@ async function main() {
       };
       const deskMetrics = computeBasketLoopMetrics({
         capitalUsd: 800,
-        leg1Lines: deskBasket.leg1,
-        leg2Lines: deskBasket.leg2,
+        leg1Lines: deskBasket.leg1.map((line,i) => ({ ...line, depth: split1x3.plan.leg1Lines[i].item.q })),
+        leg2Lines: deskBasket.leg2.map((line,i) => ({ ...line, depth: split1x3.plan.leg2Lines[i].item.q })),
         buyFeePct: 0,
         sellFeePct: 2,
         withdrawFeePct: 0,
@@ -515,7 +516,7 @@ async function main() {
       delete globalThis.window;
 
       const deskMatchOk =
-        Math.abs(deskMetrics.firstCycle.netProfit - split1x3.plan.netProfitUsd) < 1.0 &&
+        deskMetrics.firstCycle.cashOnlyProfitUsd === split1x3.plan.cashOnlyProfitUsd &&
         savedSettings.activeBasket?.leg2?.length === 3 &&
         parsedBasket?.activeBasket?.leg2?.length === 3 &&
         parsedBasket.activeBasket.leg1[0].qty === deskBasket.leg1[0].qty;
@@ -601,7 +602,9 @@ async function main() {
         rebalMetrics.basketDetail.totalSteamEarned1 > 0
           ? (rebalMetrics.basketDetail.totalSteamSpent2 / rebalMetrics.basketDetail.totalSteamEarned1) * 100
           : 0;
-      if (qtyAfterRebal > qtyBeforeRebal && steamUtilPct >= 93 && rebalMetrics.basketDetail.overSteamUsd <= 0.01) {
+      if (qtyAfterRebal >= qtyBeforeRebal && rebalMetrics.basketDetail.overSteamUsd === 0
+        && l2Rebalanced.every(l => l.qty <= getSaleCapacity(findItem(l.name), 'CSFLOAT', 2).qty
+          && (l.steamUsd > rebalMetrics.firstCycle.steamWallet || l.qty === getSaleCapacity(findItem(l.name), 'CSFLOAT', 2).qty))) {
         pass(
           `V7 Auto-Rebalancer (3→2 Leg 2) verified: units lifted ${qtyBeforeRebal} → ${qtyAfterRebal} | Steam util ${steamUtilPct.toFixed(1)}% | Profit +$${rebalMetrics.firstCycle.netProfit.toFixed(2)}.`
         );
@@ -611,13 +614,13 @@ async function main() {
     }
 
     // Test Owned / Custom Leg 1 Arbitrage Optimizer on Karambit Doppler FN
-    const ownedRes = optimizeArbitrageForOwnedLeg1(
+    const ownedAt = marketUsd => optimizeArbitrageForOwnedLeg1(
       mergedSample,
       [
         {
           name: '★ Karambit | Doppler (Factory New)',
           qty: 1,
-          marketUsd: karambitDoppler?.cf || 843.26,
+          marketUsd,
           steamUsd: karambitDoppler?.s || 1219.69
         }
       ],
@@ -625,7 +628,11 @@ async function main() {
       850,
       findItem
     );
-    if (ownedRes && ownedRes.options.length >= 2 && ownedRes.options[0].mc?.popPct > 0) {
+    const ownedRes = ownedAt(760);
+    const phaseOne = ownedAt(karambitDoppler.cf);
+    const phaseThree = ownedAt(karaPhases[2].cf);
+    if (!phaseOne && phaseThree?.options[0].plan.cashOnlyProfitUsd > 0
+      && ownedRes?.options.length >= 2 && ownedRes.options.every(x => x.plan.cashOnlyProfitUsd > 0 && x.mc.popPct > 0)) {
       const top = ownedRes.options[0];
       pass(
         `V7 Owned-Skin Arbitrage Optimizer verified: 1x Karambit Doppler FN → ${ownedRes.options.length} plans | Best=${top.plan.k2} exits (+$${top.plan.netProfitUsd.toFixed(2)}, Grade ${top.mc.riskGrade}, vsDirect ${top.extraVsDirectUsd >= 0 ? '+' : ''}$${top.extraVsDirectUsd.toFixed(2)}).`
@@ -639,9 +646,9 @@ async function main() {
     const m9Vanilla = findItem('★ M9 Bayonet');
     const ypLiveOk = asiimovMw && asiimovMw.yp > 25 && asiimovMw.yp < 48 && asiimovMw.ypo > 25 && asiimovMw.ypo <= asiimovMw.yp;
     const idsOk = m9Vanilla && Number(m9Vanilla.nid) > 0 && Number(m9Vanilla.ypId) > 0;
-    const synthMixed = { ...asiimovMw, cf24: 99, cf7: 500, cf30: 2000, st24: 18, st24Checked: true, stBuyOrd: 51.2, stSellCnt: 24 };
+    const synthMixed = { ...asiimovMw, stHist: false, cfVerifiedAt: Date.now(), cf24: 99, cf7: 500, cf30: 2000, st24: 18, st24Checked: true, stBuyOrd: 51.2, stSellCnt: 24 };
     const leg1SteamVel = computeVelocityProfile(synthMixed, 'CSFLOAT', 1);
-    const leg1ZeroVel = computeVelocityProfile({ ...m9Vanilla, st24: 0, st24Checked: true, stBuyOrd: 717, stSellCnt: 7 }, 'CSFLOAT', 1);
+    const leg1ZeroVel = computeVelocityProfile({ ...m9Vanilla, stHist: false, st24: 0, st24Checked: true, stBuyOrd: 717, stSellCnt: 7 }, 'CSFLOAT', 1);
     const leg2CfVel = computeVelocityProfile(synthMixed, 'CSFLOAT', 2);
     const leg2YpVel = computeVelocityProfile(synthMixed, 'YOUPIN', 2);
     const dirOk =
@@ -673,13 +680,13 @@ async function main() {
         ...ap900,
         leg1: { ...ap900.leg1, item: { ...ap900.leg1.item, stHist: false, st24: 6, st24Checked: true }, vel: { ...ap900.leg1.vel, tier: 'B', estDailySales: 6 } },
         leg2: { ...ap900.leg2, item: { ...ap900.leg2.item, cfLive: true, cf24: 22, cf7: 139 }, vel: { ...ap900.leg2.vel, tier: 'A', sold7d: 139, estDailySales: 20 } },
-        c1: { ...ap900.c1, q1: 6, q2: 24, netProfit: 405.04 },
+        c1: { ...ap900.c1, q1: 6, q2: 24, cashOnlyProfitUsd: 405.04 },
         reality: { minDays: 15, maxDays: 17 }
       }
       : null;
     const weakerBasket900 = {
       plan: {
-        k1: 2, k2: 2, netProfitUsd: 347.47, instantFloorProfitUsd: 302.06,
+        k1: 2, k2: 2, cashOnlyProfitUsd: 347.47, instantFloorProfitUsd: 302.06,
         minDays: 14, maxDays: 15, idleCashUsd: 16.12, risk: { sigma14dPct: 9.3, popPct: 99.9 }
       }
     };
@@ -698,14 +705,14 @@ async function main() {
     const idleSingle200 = ap200Base
       ? {
         ...ap200Base,
-        c1: { ...ap200Base.c1, q1: 1, q2: 6, netProfit: 67.51, cashLeftAfterLeg1: 48.0 },
+        c1: { ...ap200Base.c1, q1: 1, q2: 6, cashOnlyProfitUsd: 67.51, cashLeftAfterLeg1: 48.0 },
         instantFloorProfit: 52.0,
         reality: { minDays: 15, maxDays: 17 }
       }
       : null;
     const strongerBasket200 = {
       plan: {
-        k1: 2, k2: 2, netProfitUsd: 82.1, instantFloorProfitUsd: 68.4,
+        k1: 2, k2: 2, cashOnlyProfitUsd: 82.1, instantFloorProfitUsd: 68.4,
         minDays: 14, maxDays: 15, idleCashUsd: 4.5, risk: { sigma14dPct: 8.4, popPct: 99.8 }
       }
     };
@@ -778,7 +785,7 @@ async function main() {
       stAvg7: 841.44,
       stAvg30: 815.6,
       stReal: 821.8,
-      stSellOrd: 880,
+      stSellOrd: 880, stAskVerifiedAt: Date.now(),
       stBuyOrd: 717
     };
     const m9Vel = computeVelocityProfile(synthM9, 'CSFLOAT', 1);
@@ -868,7 +875,8 @@ async function main() {
         style: { setProperty() { } },
         children: [],
         get firstChild() { return this.children[0] || null; },
-        classList: { toggle() { }, add() { }, remove() { } },
+        classList: { toggle() { }, add() { }, remove() { }, contains() { return false; } },
+        prepend(ch) { this.children.unshift(ch); }, remove() {},
         appendChild(ch) { this.children.push(ch); return ch; },
         removeChild(ch) {
           const i = this.children.indexOf(ch);

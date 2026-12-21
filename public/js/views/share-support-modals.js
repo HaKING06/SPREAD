@@ -57,16 +57,16 @@ export function initShareAndSupportModals(app) {
     if (shareUrlInput) shareUrlInput.value = lastShareUrl;
     if (sharePreviewCard) {
       sharePreviewCard.textContent = isTr()
-        ? `${mkt} ↔ Steam • ${setupTitle} | Sermaye: ${money(metrics.capitalUsd)} | 1. Döngü: ${money(metrics.firstCycle.netProfit, true)} (${fmtPct(metrics.firstCycle.netRoiPct, true)})`
-        : `${mkt} ↔ Steam • ${setupTitle} | Capital: ${money(metrics.capitalUsd)} | Cycle 1: ${money(metrics.firstCycle.netProfit, true)} (${fmtPct(metrics.firstCycle.netRoiPct, true)})`;
+        ? `${mkt} ↔ Steam • ${setupTitle} | Sermaye: ${money(metrics.capitalUsd)} | 1. Döngü: ${money(metrics.firstCycle.cashOnlyProfitUsd, true)} (${fmtPct(metrics.firstCycle.cashOnlyRoiPct, true)})`
+        : `${mkt} ↔ Steam • ${setupTitle} | Capital: ${money(metrics.capitalUsd)} | Cycle 1: ${money(metrics.firstCycle.cashOnlyProfitUsd, true)} (${fmtPct(metrics.firstCycle.cashOnlyRoiPct, true)})`;
     }
 
     const encodedSummary = encodeURIComponent(lastShareSummary);
     const encodedUrl = encodeURIComponent(lastShareUrl);
     const shortTweet = encodeURIComponent(
       isTr()
-        ? `SPREAD CS2 Arbitraj ${basket ? 'sepetim' : 'kurulumum'}: ${setupTitle} | 14 Günlük Tahmini ROI: ${fmtPct(metrics.firstCycle.netRoiPct, true)}`
-        : `My SPREAD CS2 Arbitrage ${basket ? 'basket' : 'loop'}: ${setupTitle} | Est. 14-Day ROI: ${fmtPct(metrics.firstCycle.netRoiPct, true)}`
+        ? `SPREAD CS2 Arbitraj ${basket ? 'sepetim' : 'kurulumum'}: ${setupTitle} | Tahmini Nakit ROI: ${fmtPct(metrics.firstCycle.cashOnlyRoiPct, true)}`
+        : `My SPREAD CS2 Arbitrage ${basket ? 'basket' : 'loop'}: ${setupTitle} | Est. Cash ROI: ${fmtPct(metrics.firstCycle.cashOnlyRoiPct, true)}`
     );
 
     if (waLink) waLink.setAttribute('href', `https://api.whatsapp.com/send?text=${encodedSummary}`);

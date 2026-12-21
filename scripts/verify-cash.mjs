@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseCsfloatGraph } from '../src/worker.js';
+import { MarketService } from '../public/js/services/market-api.js';
+import { getSaleCapacity } from '../public/js/core/sale-capacity.js';
+import { analyzeCapitalStrategies, computeLoopMetrics, evaluateItemMetrics, calcExactValveSteamFee } from '../public/js/core/math-engine.js';
+import { computeBasketLoopMetrics, compareBasketScenarios, estimateBasketReality, optimizeMultiItemBasket, runMonteCarloSimulation } from '../public/js/core/basket-optimizer.js';
+import { validateSettings } from '../public/js/services/vault-storage.js';
+import { parseSharedSetupFromUrl, buildShareUrl } from '../public/js/core/router-share.js';
+
+const now = Date.UTC(2026, 11, 21, 12);
+const day = 86400000;
+const row = (age, count, avg_price = 200) => ({ day: new Date(now - age * day - day / 2).toISOString(), count, avg_price });
+const graph = parseCsfloatGraph([row(1, 8), row(-1, 90), row(1, 8), row(7, 11), row(31, 150), row(4, 2, 300)], now);
+assert.deepEqual(graph, { live: true, sold24h: 4, sold7d: 10, sold30d: 21, peakDay7: 8, peakDay30: 11, avg7Usd: 2.2 });
+assert.equal(parseCsfloatGraph([{ count: 999 }], now), null);
+const thin = { cfVerifiedAt: now, cf7: 0, cf30: 0, v7: 700, v30: 3000 };
+assert.equal(getSaleCapacity(thin, 'CSFLOAT', 2, now).qty, 0);
+assert.equal(getSaleCapacity({ ...thin, cf7: 700, cf30: 2000, cfPeakDay7: 700 }, 'CSFLOAT', 2, now).qty, 0);
+assert.ok(getSaleCapacity(thin, 'YOUPIN', 2, now).qty > 0);
+for (let cents = 3; cents < 10000; cents++) {
+  const f = calcExactValveSteamFee(cents / 100);
+  assert.equal(Math.round(100 * (f.netUsd + f.steamFeeUsd + f.cs2FeeUsd)), cents);
+}
+const opts = { marketplace: 'CSFLOAT', sellFeePct: 2, buyFeePct: 0.5, withdrawFeePct: 1 };
+const quote = { s: 100, s7: 80, s30: 85, cf: 70, stSellOrd: 75, stAskVerifiedAt: Date.now() };
+assert.equal(evaluateItemMetrics(quote, opts).steamSellUsd, 75);
+assert.equal(evaluateItemMetrics({ ...quote, stAskVerifiedAt: 1 }, opts).steamUsd, 100);
+const sample = { capitalUsd: 5000, maxEntryQty: 3, pM1Usd: 45.37, pS1Usd: 70, pS2Usd: 26, pM2Usd: 23,
+  acquisitionListings: 92, exitListings: 208, ...opts };
+const single = computeLoopMetrics(sample).firstCycle;
+assert.equal(single.q1, 3);
+assert.equal(single.cashOnlyProfitUsd, Math.round((single.exitProceedsUsd - single.entryCostUsd) * 100) / 100);
+assert.ok(single.cashOnlyProfitUsd < single.netProfit && single.totalSlipUsd > 0);
+const same = computeBasketLoopMetrics({ ...sample,
+  leg1Lines: [{ name: 'a', qty: single.q1, marketUsd: sample.pM1Usd, steamUsd: sample.pS1Usd, depth: sample.acquisitionListings }],
+  leg2Lines: [{ name: 'b', qty: single.q2, marketUsd: sample.pM2Usd, steamUsd: sample.pS2Usd, depth: sample.exitListings }]
+});
+assert.equal(same.firstCycle.cashOnlyProfitUsd, single.cashOnlyProfitUsd);
+assert.ok(Number.isFinite(estimateBasketReality(same, new Map(), new Map(), opts).maxDays));
+globalThis.window = { location: { origin: 'https://spread.haking.tr', hostname: 'spread.haking.tr' } };
+const setup = validateSettings({ ...opts, leg1: { maxEntryQty: 3, name: 'a', steamUsd: 70, marketUsd: 45.37 },
+  leg2: { name: 'b', steamUsd: 26, marketUsd: 23 }, useBuyOrderForLeg2: true });
+const parsed = parseSharedSetupFromUrl(new URL(buildShareUrl(setup)).search);
+assert.equal(parsed.leg1.maxEntryQty, 3);
+assert.equal(parsed.useBuyOrderForLeg2, true);
+delete globalThis.window;
+
+// Local feed fixtures exercise missing quotes, true zero and a stale response.
+const market = new MarketService();
+market.catalogRaw = { items: [{n:'A'}, {n:'B'}] };
+market.priceMap = { A:{ cf: 18, v7: 98, stReal: 999 }, B:{ cf: 30 } };
+market.fetchLiveFx = async () => null;
+const orig = globalThis.fetch;
+try {
+  const feed = { ok: true, feeds: { steam: true }, updatedAt: new Date().toISOString(), prices: { A:{ cf: 12, s: 14, v7: 0 } } };
+  globalThis.fetch = async () => Response.json(feed);
+  assert.equal((await market.syncLive()).marketUpdated, true);
+  assert.equal(market.priceMap.A.v7, 0);
+  assert.equal(market.priceMap.A.stReal, undefined);
+  assert.equal(market.priceMap.B, undefined);
+  feed.updatedAt = new Date(1).toISOString();
+  assert.equal((await market.syncLive()).marketUpdated, false);
+  assert.equal(market.sourceMode, 'snapshot');
+} finally {
+  globalThis.fetch = orig;
+}
+
+const read = name => JSON.parse(readFileSync(new URL('../public/data/' + name + '.json', import.meta.url)));
+const prices = read('market-snapshot').prices;
+const items = read('catalog').items.map(item => ({ ...item, ...prices[item.n] }));
+const cap = 5000;
+const filters = { requireMulti: true };
+const plan = optimizeMultiItemBasket(items, opts, cap, filters).plan;
+const compare = compareBasketScenarios(items, opts, cap, filters);
+const model = (plan, capitalUsd) => runMonteCarloSimulation({ ...plan, capitalUsd, expectedProfitUsd: plan.cashOnlyProfitUsd });
+assert.ok(compare.count > 1 && compare.meanLeader.model.evProfitUsd >= model(plan,cap).evProfitUsd);
+assert.ok(compare.defensive.plan.stressProfitUsd >= plan.stressProfitUsd);
+assert.equal(model(plan,cap).evProfitUsd, model(plan,cap * 2).evProfitUsd);
+assert.equal(model(plan,cap).cvar5ProfitUsd, model(plan,cap * 2).cvar5ProfitUsd);
+for (const budget of [50, 200, 800, 2000, 5000]) {
+  for (const { pair } of analyzeCapitalStrategies(items,opts,budget).strategies) {
+    assert.ok(pair.cashOnlyProfitUsd > 0 && pair.c1.entryCostUsd <= budget);
+    assert.ok(pair.c1.q1 <= getSaleCapacity(pair.leg1.item,opts.marketplace,1).qty);
+    assert.ok(pair.c1.q2 <= getSaleCapacity(pair.leg2.item,opts.marketplace,2).qty);
+    assert.ok(pair.c1.steamWallet >= -1e-8);
+  }
+}
+console.log('Cash settlement, sparse graphs, volume, stale feeds, desk, sharing and scenario selection passed.');

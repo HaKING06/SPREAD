@@ -29,14 +29,14 @@ export function extractSteamPriceHistory(html, exactName, nowSec = Math.floor(Da
   if (!rows) return null;
 
   const sales = rows
-    .map(({ time, price_median, purchases }) => ({ t: Number(time), p: Number(price_median), q: Number(purchases) }))
+    .map((row) => ({ t: Number(row?.time), p: Number(row?.price_median), q: Number(row?.purchases) }))
     .filter(({ t, p, q }) => Number.isFinite(t) && t > 0 && t <= nowSec && Number.isFinite(p) && p > 0 && Number.isSafeInteger(q) && q > 0)
     .sort((a, b) => a.t - b.t);
   const last = sales.at(-1);
   if (!last) return null;
 
   const windows = [1, 7, 30].map((days) => sales.reduce((acc, { t, p, q }) => {
-    if (t >= nowSec - days * DAY) {
+    if (t > nowSec - days * DAY) {
       acc.qty += q;
       acc.value += p * q;
     }
@@ -44,13 +44,14 @@ export function extractSteamPriceHistory(html, exactName, nowSec = Math.floor(Da
   }, { qty: 0, value: 0 }));
 
   const [daily, weekly, monthly] = windows;
-  const monthSales = sales.filter(({ t }) => t >= nowSec - 30 * DAY);
+  const monthSales = sales.filter(({ t }) => t > nowSec - 30 * DAY);
   const dayVolumes = new Map();
   for (const { t, q } of monthSales) {
     const day = Math.floor((nowSec - t) / DAY);
     dayVolumes.set(day, (dayVolumes.get(day) || 0) + q);
   }
   const peakDay30 = Math.max(0, ...dayVolumes.values());
+  const peakDay7 = Math.max(0, ...Array.from(dayVolumes, ([day, qty]) => day < 7 ? qty : 0));
   const byPrice = monthSales.sort((a, b) => a.p - b.p);
   let seenUnits = 0;
   const median30 = byPrice.find(({ q }) => (seenUnits += q) >= monthly.qty / 2)?.p || 0;
@@ -59,6 +60,7 @@ export function extractSteamPriceHistory(html, exactName, nowSec = Math.floor(Da
     sold24h: daily.qty,
     sold7d: weekly.qty,
     sold30d: monthly.qty,
+    peakDay7,
     peakDay30,
     median30Usd: round2(median30),
     lastSaleUsd: round2(last.p),
