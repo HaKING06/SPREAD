@@ -1,0 +1,39 @@
+name: Steam priority sales
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/steam.yml','scripts/collect-steam.mjs']
+permissions:
+  contents: write
+concurrency: spread-steam-publisher
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read previous observations
+        run: |
+          git fetch --depth=1 origin refs/heads/steam-data
+          git show FETCH_HEAD:steam.json > steam.json
+          git show FETCH_HEAD:steam-retry.txt > steam-retry.txt 2>/dev/null || true
+      - name: Refresh ranked items and rotate through the catalog
+        run: |
+          if [ "$(cat steam-retry.txt || true)" -gt "$(date +%s%3N)" ] 2>/dev/null; then
+            echo "Waiting for Steam cooldown"
+            exit 0
+          fi
+          node scripts/collect-steam.mjs
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/steam.index"
+          git read-tree --empty
+          git add -f steam.json steam-retry.txt
+          commit=$(git commit-tree "$(git write-tree)" -p FETCH_HEAD -m "Update ranked Steam sales")
+          git push origin "$commit:refs/heads/steam-data"

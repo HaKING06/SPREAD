@@ -61,5 +61,9 @@ for (const name of priority) {
   finally { await new Promise(r=>setTimeout(r,4500)); }
 }
 console.log({updated,requests,records:Object.keys(rows).length,priority:queue.size});
+if (!updated && Number(fs.existsSync('steam-retry.txt') && fs.readFileSync('steam-retry.txt','utf8')) > Date.now()) {
+  console.warn('::warning::No new Steam sales, retaining original observation times during cooldown');
+  process.exit(0);
+}
 if (!updated) throw new Error('No new Steam histories');
 fs.writeFileSync('steam.json',JSON.stringify(rows));
