@@ -1013,8 +1013,8 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
 
     // Leg 1 pool
     const passCat = style === 'CASES' ? item.c === 'Case' : true;
-    const passAnom = minSpeed === 'MODERATE' ? true : !m.isAnomalySpread;
-    if (allowedTiers.has(entryVel.tier) && m.canRecommendSteamSale && passCat && passAnom && m.effBuy >= 0.35 && m.effBuy <= cap && m.leg1ProfitPct >= 2.0 && m.leg1ProfitPct <= 64) {
+    const passAnom = minSpeed === 'MODERATE' || !m.isAnomalySpread || m.supportedPremium;
+    if (allowedTiers.has(entryVel.tier) && m.canRecommendSteamSale && passCat && passAnom && m.effBuy >= 0.35 && m.effBuy <= cap && m.leg1ProfitPct >= 2.0 && (m.leg1ProfitPct <= 64 || m.supportedPremium)) {
       const q1Est = Math.floor(cap / m.effBuy);
       const capacity = getSaleCapacity(item, opts.marketplace, 1);
       if (q1Est >= 1 && capacity.qty > 0) {
@@ -1142,6 +1142,43 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
         }
       }
       if (bestForCell) requestedCandidates.push(bestForCell);
+    }
+  }
+
+  // Match the actual wallet against the full eligible exit pool. The original
+  // shortlist favors depth, which can displace better-priced liquid exits.
+  if (profitSearch && !filters.complement) {
+    const byRate = [...leg2Pool].sort((a,b) => b.m.m2 - a.m.m2);
+    for (const k1 of k1List) {
+      for (const buys of l1ByK[k1] || []) {
+        const wallet = buys.reduce((sum,line) => sum + line.netSteamUsd, 0);
+        const used = new Set(buys.map(line => bookKey(line.item)));
+        const available = byRate.filter(c => c.m.steamUsd <= wallet && !used.has(bookKey(c.item)));
+        for (const k2 of k2List) {
+          if (multiOnly && k1 === 1 && k2 === 1) continue;
+          const chosen = [];
+          const books = new Set();
+          // Reserve enough aggregate capacity without demanding equal quantities.
+          for (const c of available) {
+            const key = bookKey(c.item);
+            if (books.has(key) || c.m.steamUsd > wallet * (k2 === 1 ? 1 : 1.6 / k2)) continue;
+            const limit = Math.min(c.capacity.qty, isCSFloat ? Math.max(6, Math.floor(c.qty * 0.55)) : 50,
+              cap < DIVERSIFIED_BUDGET_USD ? 35 : c.capacity.daily >= 12 ? 100 : 50);
+            if (limit * c.m.steamUsd < wallet * 0.75 / k2) continue;
+            chosen.push(c);
+            books.add(key);
+            if (chosen.length === k2) break;
+          }
+          if (chosen.length !== k2) continue;
+          const allocation = allocateSteamAcrossSubset(chosen, wallet, opts, cap);
+          if (!allocation) continue;
+          const entries = opts.keepEntry ? buys : trimUnusedEntries(buys, allocation, opts);
+          if (entries.length !== k1) continue;
+          const route = evaluateFullBasket(entries, allocation, cap, opts, buyCountReq, sellCountReq);
+          if (route.cashOnlyProfitUsd > 0 && route.entryCostUsd <= cap && route.totalSteamUsedUsd <= route.totalNetSteamUsd)
+            requestedCandidates.push(route);
+        }
+      }
     }
   }
 

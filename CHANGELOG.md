@@ -1,5 +1,11 @@
 # Changelog
 
+## 12.7.0 - 2026-12-21
+
+- Scan all eligible single pairs at whole quantities, then simulate the strongest cash matches and diversified shortlist.
+- Recheck high premiums against recent Steam and CSFloat sales. Consider additional exits based on actual basket wallet size.
+- Explain first-leg, conversion and deployed returns separately in the risk panel.
+
 ## 12.6.0 - 2026-12-21
 
 - Refresh Skinport turnover on a separate schedule, validate its age and omit missing volumes in live calculations.

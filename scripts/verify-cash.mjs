@@ -106,3 +106,14 @@ for (const budget of [15, 50, 100, 500, 1500, 5000]) {
 import { optimizeParallelBaskets as splitPatient } from '../public/js/core/basket-optimizer.js';
 const patient = splitPatient(items, {...opts, metricCache: undefined}, 5000, {directSplit:true, minSpeed:'MODERATE'});
 assert.ok(patient && patient.plans.length === 2 && patient.spentUsd <= 5000);
+
+const stamp = Date.now();
+const premium = { n: 'Test Case', c: 'Case', cf:10, cfo:9.5, q:100, s:20, s7:20, s30:20,
+  stHist:true, stHistoryScope:'exact-usd', stHistoryVerifiedAt:stamp, stAskVerifiedAt:stamp,
+  stSellOrd:20, stSales:[{t:Math.floor(stamp/1000)-600,p:20}], st7:15, st30:80, stPeakDay7:4,
+  cfVerifiedAt:stamp, cf7:20, cf30:80, cfAvg7:10, cfPeakDay7:5 };
+assert.ok(evaluateItemMetrics(premium,opts).supportedPremium);
+for (const changes of [{cfPeakDay7:17},{stPeakDay7:12},{cfVerifiedAt:stamp-2*day},{stSales:[]},{stAskVerifiedAt:0}])
+  assert.equal(evaluateItemMetrics({...premium,...changes},opts).supportedPremium,false);
+const stats = analyzeCapitalStrategies(items, opts, 500).searchStats;
+assert.ok(stats.scannedPairs >= stats.profitablePairs && stats.profitablePairs >= stats.targetPairs && stats.scannedPairs > 0);

@@ -1355,6 +1355,25 @@ export function initCalculatorView(app) {
       );
     };
 
+    const renderReturnBreakdown = (cost, steam, wallet, proceeds) => {
+      const stats = advisor.searchStats;
+      const pct = (a,b) => b > 0 ? ((a / b - 1) * 100).toLocaleString(trNow ? 'tr-TR' : 'en-US', {maximumFractionDigits:2}) + '%' : '—';
+      return el('div', {className:'cash-ledger'},
+        el('strong', null, trNow ? 'Kâr nasıl oluşuyor?' : 'How the return is calculated'),
+        el('div', {className:'cash-ledger-values'},
+          ...[
+            [trNow ? 'Alım → Steam' : 'Entry → Steam', pct(steam,cost)],
+            [trNow ? 'Harcanan Steam → Nakit' : 'Steam spent → cash', pct(proceeds,steam-wallet)],
+            [trNow ? 'Kullanılan nakit getirisi' : 'Return on cash used', pct(proceeds,cost)]
+          ].map(([label,value]) => el('div',null,el('span',null,label),el('strong',{className:'num'},value)))),
+        el('p',{className:'strategy-data-note'},trNow
+          ? 'İlk oran Steam bakiyesindeki artıştır. Ana kâr yüzdesi, nakde dönen tutardan alım maliyeti çıkarılıp toplam bütçeye bölünerek hesaplanır.'
+          : 'The first rate measures Steam balance growth. The headline return divides net cash profit by the full budget.'),
+        stats ? el('p',{className:'strategy-data-note'}, trNow
+          ? `Tekli tarama · ${stats.scannedPairs.toLocaleString('tr-TR')} eşleşmeden ${stats.profitablePairs} tanesinde tahmini nakit kârı pozitif. Toplam bütçenin %40’ına ulaşan ${stats.targetPairs} eşleşme var. Risk değerlendirmesi öncesi.`
+          : `Single pairs · ${stats.profitablePairs} of ${stats.scannedPairs} show positive estimated cash profit. ${stats.targetPairs} reach 40% of the full budget before risk screening.`) : null);
+    };
+
     const renderPlanComparison = () => {
       const single = ap?.cashOnlyProfitUsd;
       const basket = pl?.cashOnlyProfitUsd;
@@ -1726,6 +1745,7 @@ export function initCalculatorView(app) {
         basketHost.appendChild(renderPlanComparison());
         basketHost.appendChild(el('details', { className: 'agent-risk-details' },
           el('summary', null, trNow ? 'Risk ve fiyat verisi' : 'Risk and price data'),
+          renderReturnBreakdown(pl.entryCostUsd, pl.totalNetSteamUsd, pl.leftoverSteamUsd, pl.exitProceedsUsd),
           renderExecutionSummary(pl.execution),
           renderMonteCarloStrip(basketMc, money, trNow),
           renderVerifyQuotes([...pl.leg1Lines, ...pl.leg2Lines].map(({ item }) => item))
@@ -1967,6 +1987,7 @@ export function initCalculatorView(app) {
         agentHost.appendChild(renderPlanComparison());
         agentHost.appendChild(el('details', { className: 'agent-risk-details' },
           el('summary', null, trNow ? 'Risk ve fiyat verisi' : 'Risk and price data'),
+          renderReturnBreakdown(ap.c1.entryCostUsd, ap.c1.steamAfterLeg1, ap.c1.steamWallet, ap.c1.exitProceedsUsd),
           renderExecutionSummary(ap.execution),
           renderMonteCarloStrip(singleMc, money, trNow),
           renderVerifyQuotes([ap.leg1.item, ap.leg2.item])

@@ -626,6 +626,14 @@ export function evaluateItemMetrics(item, opts) {
   const ypBuffOutlier =
     marketplace === 'YOUPIN' && item.c !== 'Case' && vsBuffPct !== null && Math.abs(vsBuffPct) > 22;
 
+  // Re-open unusual spreads only with independent, recent support on both markets.
+  const supportedPremium = marketplace === 'CSFLOAT' && hasExactRecentSteamSale && currentAsk > 0
+    && item.st7 >= 7 && item.st30 >= 30 && item.stPeakDay7 > 0 && item.stPeakDay7 <= item.st7 * 0.5
+    && hasCurrentFloatHistory(item, now) && item.cf7 >= 7 && item.cf30 >= 30
+    && item.cfPeakDay7 > 0 && item.cfPeakDay7 <= item.cf7 * 0.5
+    && item.cfAvg7 > 0 && Math.abs(marketBuyUsd / item.cfAvg7 - 1) <= 0.10
+    && cashBidUsd >= marketBuyUsd * 0.88 && stability30 <= 0.14
+    && !item.ph && !velocity.isPatternSensitive;
   const isAnomalySpread =
     ypBuffOutlier ||
     leg1ProfitPct > 65 ||
@@ -665,7 +673,7 @@ export function evaluateItemMetrics(item, opts) {
     stability30,
     isSpiky,
     isStableDeepBook,
-    isAnomalySpread,
+    isAnomalySpread, supportedPremium,
     velocity,
     hasValidMarket: marketBuyUsd > 0 && steamUsd > 0 && (item.steamWindowDays !== 30 || currentAsk > 0 || hasExactRecentSteamSale)
   };
@@ -1204,8 +1212,9 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
 
     // Leg 1 eligibility (V3: allows deep-book structural spreads & liquid 1-3x knives/gloves in FAST mode!)
     const passCategoryL1 = style === 'CASES' ? item.c === 'Case' : true;
-    const passAnomalyL1 = minSpeed === 'MODERATE' ? true : !m.isAnomalySpread;
-    if (passCategoryL1 && m.needsSteamSaleVerification && m.effBuy <= cap) {
+    const passAnomalyL1 = minSpeed === 'MODERATE' || !m.isAnomalySpread || m.supportedPremium;
+    if (passCategoryL1 && m.effBuy >= 0.25 && m.effBuy <= cap && (m.needsSteamSaleVerification ||
+      (isCSFloat && m.leg1ProfitPct >= 40 && !m.supportedPremium && item.v7 >= 3 && item.v30 >= 10 && !item.ph))) {
       unverifiedEntries.push({ name: item.n, premium: m.leg1ProfitPct });
     }
     if (
@@ -1215,7 +1224,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
       m.effBuy >= 0.25 &&
       m.effBuy <= cap &&
       m.leg1ProfitPct >= 2.0 &&
-      m.leg1ProfitPct <= 64
+      (m.leg1ProfitPct <= 64 || m.supportedPremium)
     ) {
       const q1Est = Math.min(wholeUnits(cap, m.effBuy), effectiveMaxQ1, getSaleCapacity(item, opts.marketplace, 1).qty,
         isCSFloat ? Math.floor(qty * 0.6) : Infinity);
@@ -1278,33 +1287,46 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
 
   const rawEvaluatedPairs = [];
 
-  for (const l2 of l2Candidates) {
+  for (const l2 of leg2Pool) {
     l2.limit = Math.min(getSaleCapacity(l2.item, opts.marketplace, 2).qty,
       hasCurrentSteamAsk(l2.item) && l2.item.stSellCnt > 0 ? l2.item.stSellCnt : Infinity,
       isCSFloat ? Math.floor(l2.qty * 0.8) : 60, style === 'LOW_QTY' ? 20 : cap >= 1500 ? 60 : 38);
   }
-  for (const l1 of l1Candidates) {
-    for (const l2 of l2Candidates) {
-      if ((l1.item.mhn || l1.item.n) === (l2.item.mhn || l2.item.n) || !l2.limit || l1.m.m1 * l2.m.m2 <= 1) continue;
-      // Evaluate integer lots. One extra entry may strand wallet funds
-      // without buying an extra exit or may exceed the cash market's depth.
-      let maxEntryQty = 0;
-      let bestNet = 0;
-      for (let q = 1; q <= l1.q1Est; q++) {
+  // Scan every eligible pair before the expensive risk model. Keep the original
+  // diversity shortlist plus the strongest cash matches for every entry.
+  const preferredEntries = new Set(l1Candidates);
+  const preferredExits = new Set(l2Candidates);
+  let scannedPairs = 0, profitablePairs = 0, targetPairs = 0;
+  for (const l1 of leg1Pool) {
+    const costs = [0];
+    for (let q = 1; q <= l1.q1Est; q++) {
+      const spent = q * l1.m.effBuy;
+      const cost = spent + slipCost(spent, q, l1.qty, 1.8);
+      if (cost > cap + 1e-8) break;
+      costs.push(cent(cost));
+    }
+    const matches = [];
+    for (const l2 of leg2Pool) {
+      if ((l1.item.mhn || l1.item.n) === (l2.item.mhn || l2.item.n) || !l2.limit || costs.length < 2) continue;
+      scannedPairs++;
+      if (l1.m.m1 * l2.m.m2 <= 1) continue;
+      let maxEntryQty = 0, bestNet = 0;
+      for (let q = 1; q < costs.length; q++) {
         const exits = wholeUnits(q * l1.m.netSteam, l2.m.steamUsd);
         if (exits > l2.limit) break;
         if (!exits) continue;
-        const spend = q * l1.m.effBuy;
-        const cost = spend + slipCost(spend, q, l1.qty, 1.8);
-        if (cost > cap + 1e-8) break;
         const gross = exits * l2.m.netSell;
-        const net = cent(gross - cost - (opts.useBuyOrderForLeg2 ? 0 : slipCost(gross, exits, l2.qty, 1.5)));
-        if (net > bestNet) {
-          maxEntryQty = q;
-          bestNet = net;
-        }
+        const net = cent(cent(gross - (opts.useBuyOrderForLeg2 ? 0 : slipCost(gross, exits, l2.qty, 1.5))) - costs[q]);
+        if (net > bestNet) { maxEntryQty = q; bestNet = net; }
       }
       if (!maxEntryQty) continue;
+      profitablePairs++;
+      if (bestNet >= cap * 0.4) targetPairs++;
+      matches.push({ l2, bestNet, maxEntryQty });
+    }
+    matches.sort((a,b) => b.bestNet - a.bestNet);
+    for (const [index, { l2, maxEntryQty }] of matches.entries()) {
+      if (index >= 3 && !(preferredEntries.has(l1) && preferredExits.has(l2))) continue;
       const sim = computeLoopMetrics({
         ...opts, capitalUsd: cap, maxEntryQty, acquisitionListings: l1.qty, exitListings: l2.qty,
         pM1Usd: l1.m.marketBuyUsd, pS1Usd: l1.m.steamSellUsd,
@@ -1691,6 +1713,7 @@ export function analyzeCapitalStrategies(items, opts, capitalUsd = 200, filters 
     tier,
     effectiveMaxQ1,
     totalCandidates: evaluatedPairs.length,
+    searchStats: { scannedPairs, profitablePairs, targetPairs },
     strategies: finalStrategies,
     unverifiedEntryNames: unverifiedEntries.sort((a, b) => b.premium - a.premium).slice(0, 4).map(({ name }) => name),
     agentBrief,
