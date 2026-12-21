@@ -1,11 +1,11 @@
 const DAY = 86400;
 const round2 = (value) => Math.round(value * 100) / 100;
 
-export function extractSteamPriceHistory(html, exactName, nowSec = Math.floor(Date.now() / 1000)) {
+function steamQuery(html, exactName, kind) {
   if (typeof html !== 'string' || !exactName) return null;
-  const key = ['market', 'pricehistory', 730, exactName];
+  const key = ['market', kind, 730, exactName];
   const marker = '"queryKey":' + JSON.stringify(key);
-  let rows;
+
   for (const escaped of [true, false]) {
     const encode = (value) => escaped ? JSON.stringify(value).slice(1, -1) : value;
     const boundary = encode('{"state":');
@@ -18,15 +18,71 @@ export function extractSteamPriceHistory(html, exactName, nowSec = Math.floor(Da
       const fragment = html.slice(start, index + token.length);
       const query = JSON.parse((escaped ? JSON.parse('"' + fragment + '"') : fragment) + '}');
       const data = query.state?.data;
-      if (data?.ecurrency === 1 && Array.isArray(data.prices)) {
-        rows = data.prices;
-        break;
-      }
+      if (data) return data;
     } catch {
       // A changed hydration format must not fall back to another wear's rows.
     }
   }
-  if (!rows) return null;
+  return null;
+}
+
+export function steamBuckets(html) {
+  const buckets = new Map();
+  if (!html.includes('\\"eCurrency\\":1,')) return buckets;
+  const start = html.indexOf('{\\"success\\":true,\\"appid\\":730,\\"buckets\\":[');
+  if (start < 0) return buckets;
+  const end = html.indexOf('}"', start);
+  if (end < 0) return buckets;
+  try {
+    const list = JSON.parse(JSON.parse('"' + html.slice(start,end+1) + '"')).buckets;
+    for (const row of list) {
+      const ask = Number(row.min_price);
+      if (typeof row.bucket_id === 'string' && Number.isSafeInteger(ask) && ask >= 0 &&
+          (!ask || (row.strPrice?.startsWith('$') && Math.round(Number(row.strPrice.slice(1).replaceAll(',',''))*100) === ask)))
+        buckets.set(row.bucket_id,ask/100);
+    }
+  } catch { /* Reject unrecognized listing pages. */ }
+  return buckets;
+}
+
+export function steamRecord(html, name, observed = Date.now(), buckets = steamBuckets(html)) {
+  const history = extractSteamPriceHistory(html,name,Math.floor(observed/1000));
+  const order = steamQuery(html,name,'orderbook');
+  const book = order?.eCurrency === 1 ? order : null;
+  const ask = buckets.get(name) ?? (book?.amtMinSellOrder || 0)/100;
+  if (!history && !ask) return null;
+  const levels = [];
+  const pairs = book?.rgCompactSellOrders || [];
+  for (let i=0; i<pairs.length && i<100; i+=2) {
+    const price = pairs[i], count = pairs[i+1];
+    if (!Number.isSafeInteger(price) || !Number.isSafeInteger(count) || count<=0 ||
+        (!i ? price !== Math.round(ask*100) : price < pairs[i-2])) break;
+    levels.push([price,count]);
+  }
+  return {observed, ask, levels, bid:(book?.amtMaxBuyOrder || 0)/100, history};
+}
+
+export function steamFields(record, now = Date.now()) {
+  if (!record || !Number.isSafeInteger(record.observed)) return {};
+  const {observed, ask, levels, bid, history:h} = record;
+  const age = now - observed;
+  if (age < -120000 || age >= 6*3600000) return {};
+  const freshAsk = age < 900000 && ask > 0;
+  return {
+    ...(freshAsk ? {stSellOrd:ask, stAskVerifiedAt:observed, stBuyOrd:bid,
+      stSellCnt: levels?.[0]?.[1] || 1, stAskLevels:levels || []} : {}),
+    ...(h ? {stVerifiedAt:observed, stHistoryVerifiedAt:observed, stHistoryScope:'exact-usd', stHist:true,
+      st24:h.sold24h, st24Checked:true, st24VerifiedAt:observed, st7:h.sold7d, st30:h.sold30d,
+      stPeakDay7:h.peakDay7, stPeakDay30:h.peakDay30, stLast:h.lastSaleUsd, stSales:h.recentSales,
+      stAvg7:h.avg7Usd, stAvg30:h.avg30Usd, stMedian30:h.median30Usd,
+      stReal:calcRealisticSteamSell({...h,lowestAskUsd:freshAsk ? ask : 0})} : {})
+  };
+}
+
+export function extractSteamPriceHistory(html, exactName, nowSec = Math.floor(Date.now() / 1000)) {
+  const data = steamQuery(html,exactName,'pricehistory');
+  if (data?.ecurrency !== 1 || !Array.isArray(data.prices)) return null;
+  const rows = data.prices;
 
   const sales = rows
     .map((row) => ({ t: Number(row?.time), p: Number(row?.price_median), q: Number(row?.purchases) }))

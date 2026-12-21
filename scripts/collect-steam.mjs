@@ -1,0 +1,58 @@
+import fs from 'node:fs';
+import {steamBuckets,steamRecord} from '../src/steam-history.js';
+import {optimizeMultiItemBasket} from '../public/js/core/basket-optimizer.js';
+import {analyzeCapitalStrategies} from '../public/js/core/math-engine.js';
+
+const fetchJson = async url => {
+  const response = await fetch(url,{signal:AbortSignal.timeout(20000)});
+  if (!response.ok) throw new Error('Feed HTTP '+response.status);
+  return response.json();
+};
+const market = await fetchJson('https://spread.haking.tr/api/market');
+const catalog = JSON.parse(fs.readFileSync('public/data/catalog.json','utf8')).items;
+const items = catalog.filter(i=>market.prices[i.n] && !i.ph).map(i=>({...i,...market.prices[i.n]}));
+const names = new Set(items.map(i=>i.n));
+const rows = Object.create(null);
+const previous = fs.existsSync('steam.json') ? JSON.parse(fs.readFileSync('steam.json','utf8')) : {};
+for (const [name,row] of Object.entries(previous))
+  if (names.has(name) && Date.now()-row.observed < 21600000) rows[name]=row;
+const queue = new Set();
+const opts = {marketplace:'CSFLOAT', sellFeePct:2,metricCache:new Map()};
+for (const cap of [900,50,150,500,15,2000,5000,100,300,1000]) {
+  for (const style of ['ALL','PATIENT']) {
+    const p=optimizeMultiItemBasket(items,opts,cap,{style,requireMulti:true})?.plan;
+    if (p) for (const line of [...p.leg1Lines,...p.leg2Lines]) queue.add(line.item.n);
+    const pair=analyzeCapitalStrategies(items,opts,cap,{style}).bestBenchmark;
+    if (pair) {queue.add(pair.leg1.item.n);queue.add(pair.leg2.item.n);}
+  }
+}
+const audit = ["★ Flip Knife | Fade (Factory New)","★ Sport Gloves | Occult (Battle-Scarred)","★ Talon Knife | Urban Masked (Field-Tested)","★ Flip Knife | Lore (Minimal Wear)","★ Gut Knife | Lore (Factory New)","M4A4 | Neo-Noir (Factory New)","AUG | Carved Jade (Factory New)","USP-S | Black Lotus (Factory New)"];
+for (const n of audit) queue.add(n);
+const visited=new Set();
+let requests=0,updated=0;
+const priority=[...new Set([...audit,...queue,...names])];
+for (const name of priority) {
+  if (visited.has(name) || Date.now()-(rows[name]?.observed||0)<480000) continue;
+  if (++requests>36) break;
+  try {
+    const r=await fetch('https://steamcommunity.com/market/listings/730/'+encodeURIComponent(name),
+      {signal:AbortSignal.timeout(12000),headers:{'Accept-Language':'en-US,en;q=0.9'}});
+    if ([403,429].includes(r.status)) { console.warn('Steam HTTP',r.status); break; }
+    if (!r.ok) continue;
+    const html=await r.text();
+    const observed=Date.now() - Number(r.headers.get('age')||0)*1000;
+    const buckets=steamBuckets(html);
+    for (const key of new Set([name,...buckets.keys()])) {
+      if (!names.has(key)) continue;
+      const row=steamRecord(html,key,observed,buckets);
+      if (!row?.history) continue;
+      rows[key]=row;
+      visited.add(key);
+      updated++;
+    }
+  } catch (err) { console.warn(err.name); }
+  finally { await new Promise(r=>setTimeout(r,1300)); }
+}
+console.log({updated,requests,records:Object.keys(rows).length,priority:queue.size});
+if (!updated) throw new Error('No new Steam histories');
+fs.writeFileSync('steam.json',JSON.stringify(rows));
