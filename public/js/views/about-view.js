@@ -45,11 +45,11 @@ export function initAboutView(app) {
           : `${app.items.length.toLocaleString('en-US')} bundled skins + on-demand live lookup for rare knives & Dopplers`
       },
       {
-        title: tr ? 'SPREAD Agent • Plan karşılaştırması' : 'SPREAD Agent • Plan comparison',
+        title: tr ? 'SPREAD V14 • 12 Strateji ve Stres Motoru' : 'SPREAD V14 • 12-Profile & Stress Engine',
         status: 'OK',
         sub: tr
-          ? 'Tekli plan, karma sepet, kasa sepeti ve ayrı yarım bütçeler. Nakit kârı, fiyat stresi ve 500 senaryo ortalaması ayrı gösterilir.'
-          : 'Single routes, mixed baskets, case baskets and independent half-budget plans. Cash profit, price stress and 500-scenario averages are shown separately.'
+          ? `Joint Knapsack DP + Dinamik Çoklu Sepet + 5 senaryolu fiyat tahmini + 10 senaryolu dinamik çıkış stres testi. Steam 24s DB: ${app.market.steamEvidence?.dailyHistoryCount || app.market.steamEvidence?.historyCount || 0} · CSFloat Grafiği: ${app.market.steamEvidence?.csfloatHistoryCount || 0}`
+          : `Joint Knapsack DP + Dynamic Multi-Basket + 5-scenario clearing prices + 10-scenario re-optimized stress testing. Steam 24h DB: ${app.market.steamEvidence?.dailyHistoryCount || app.market.steamEvidence?.historyCount || 0} · CSFloat Graphs: ${app.market.steamEvidence?.csfloatHistoryCount || 0}`
       },
       {
         title: tr ? 'Youpin898 referans fiyatları' : 'Youpin898 reference prices',

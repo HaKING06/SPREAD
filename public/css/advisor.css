@@ -2349,3 +2349,319 @@
 #portfolioScan .scan-mode {flex-wrap:wrap;}
 #portfolioScan select {max-width:100%;min-height:44px;font:inherit;color:inherit;background:inherit;border:1px solid currentColor;border-radius:6px;padding:0 8px;}
 #portfolioScan option {color:CanvasText;background:Canvas;}
+
+
+/* ========================================================================== */
+/* SPREAD V14.0 — Strategy Intelligence Studio (12 Profiles + Analytics)      */
+/* ========================================================================== */
+.v14-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px 10px;
+  border-bottom: 1px solid var(--border-hair);
+}
+
+.v14-loading-strip,
+.v14-quick-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--mint-border);
+  background: var(--mint-soft);
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+.v14-telemetry-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.v14-telemetry-left,
+.v14-telemetry-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.v14-stat-chip {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hair);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+}
+
+.v14-nudge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.v14-nudge-btn {
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hair);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--transition-fast), border-color var(--transition-fast);
+  text-align: left;
+}
+
+.v14-nudge-btn.is-gold {
+  border-color: var(--gold-border);
+  background: var(--gold-soft);
+}
+
+.v14-nudge-btn.is-ice {
+  border-color: var(--ice-border, rgba(56, 189, 248, 0.35));
+  background: var(--ice-soft, rgba(56, 189, 248, 0.08));
+}
+
+.v14-nudge-btn:hover {
+  transform: translateY(-1px);
+}
+
+.v14-profiles-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.v14-profile-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hair);
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.v14-profile-card:hover:not(.is-empty) {
+  border-color: var(--gold-border);
+  transform: translateY(-1px);
+}
+
+.v14-profile-card.is-selected {
+  border-color: var(--mint-border);
+  box-shadow: 0 0 0 1px var(--mint-border), var(--shadow-sm);
+  background: linear-gradient(180deg, var(--mint-soft), var(--bg-inset) 65%);
+}
+
+.v14-profile-card.is-empty {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.v14-profile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.v14-profile-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.v14-profile-profit {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.v14-profile-profit small {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.88;
+}
+
+.v14-profile-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  margin-top: 3px;
+}
+
+.v14-profile-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.v14-profile-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.v14-blueprint-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 15px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--mint-border);
+  background: var(--bg-surface);
+}
+
+.v14-bp-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.v14-bp-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.v14-bp-heading {
+  margin: 6px 0 2px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.v14-delta-note {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.v14-bp-profit-col {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.v14-bp-profit-big {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.v14-bp-profit-big small {
+  font-size: 13px;
+}
+
+.v14-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.v14-kpi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hair);
+  background: var(--bg-inset);
+  min-width: 0;
+}
+
+.v14-kpi-cell span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.v14-kpi-cell strong {
+  font-size: 13px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v14-drawers-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.v14-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-top: 8px;
+}
+
+.v14-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  min-width: 520px;
+}
+
+.v14-mini-table th,
+.v14-mini-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-hair);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.v14-mini-table th {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.v14-mc-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-hair);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 1100px) {
+  .v14-profiles-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .v14-kpi-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 820px) {
+  .v14-profiles-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -2,6 +2,7 @@ import { getSaleCapacity, hasCurrentSteamHistory } from '../core/sale-capacity.j
 import { hasCurrentSteamAsk } from '../core/execution-stress.js';
 import { marketLink, marketMark, STEAM_MARKET } from './market-link.js';
 import { renderStrategyItem } from './strategy-item.js';
+import { createV14AdvisorController } from './v14-advisor-panel.js';
 /**
  * SPREAD (spread.haking.tr) — 2-Leg Trade Desk Calculator + Smart Capital Advisor View
  */
@@ -31,7 +32,7 @@ import { fmtMoneyFromUsd, fmtMult, fmtPct, fromUsd, getCurrencyMeta, toUsd } fro
 import { isTr, t } from '../core/i18n.js';
 import { renderCompoundChart, renderSensitivityHeatmap } from '../charts/canvas-charts.js';
 
-const CAPITAL_PRESETS_USD = [50, 150, 500, 1500, 5000];
+const CAPITAL_PRESETS_USD = [15, 50, 150, 300, 900, 1500, 5000];
 
 export function initCalculatorView(app) {
   const capInput = document.getElementById('calcCapitalInput');
@@ -48,6 +49,7 @@ export function initCalculatorView(app) {
   const fxOutEl = document.getElementById('fxQuickOutput');
 
   const onboardingEl = document.getElementById('onboardingGuideCard');
+  const v14Advisor = createV14AdvisorController(app);
   let advisorTimer = null;
   let lastAdvisorResult = null;
   let lastBasket = null;
@@ -1168,6 +1170,7 @@ export function initCalculatorView(app) {
     const money = (u, sign = false) => fmtMoneyFromUsd(u, cur, fx, { withSign: sign });
 
     if (app.market.initialSyncPending) {
+      v14Advisor.refresh({}, advisorFilters);
       clearNode(strategiesGrid);
       strategiesGrid.appendChild(el('div', { className: 'txt-muted', role: 'status' },
         isTr() ? 'Güncel piyasa verisi alınıyor…' : 'Loading current market prices…'));
@@ -1175,15 +1178,29 @@ export function initCalculatorView(app) {
     }
 
     const onlyVerified = document.getElementById('steamEvidenceOnly')?.checked;
-    const historyPool = app.items.filter(i => i.stHistoryScope === 'exact-usd' && hasCurrentSteamHistory(i)
-      && i.st30 > 0 && i.st7 > 0 && i.stSales?.some(sale =>
-        sale.p > 0 && sale.t * 1000 >= Date.now() - 604800000 && sale.t * 1000 <= Date.now()));
-    const verified = historyPool.filter(i => hasCurrentSteamAsk(i));
+    const v14Opts = {
+      marketplace: s.marketplace,
+      buyFeePct: s.buyFeePct,
+      sellFeePct: s.sellFeePct,
+      withdrawFeePct: s.withdrawFeePct,
+      steamFeeMode: s.steamFeeMode,
+      steamCustomFeePct: s.steamCustomFeePct,
+      useBuyOrderForLeg2: s.useBuyOrderForLeg2,
+      conservativeSteamPrice: s.conservativeSteamPrice
+    };
+    v14Advisor.refresh(v14Opts, {
+      cleanOnly: advisorFilters.cleanOnly,
+      verifiedOnly: Boolean(onlyVerified)
+    });
+
+    const historyPool = app.items.filter(i => i.stHistoryScope === 'exact-usd' && (hasCurrentSteamHistory(i) || i.stDailyHist)
+      && i.st30 > 0 && i.st7 > 0);
+    const verified = historyPool.filter(i => hasCurrentSteamAsk(i) || (i.stRecentAsk > 0 && i.stRecentAskAt > 0));
     const pool = onlyVerified ? verified : app.items;
     const coverageEl = document.getElementById('steamEvidenceCount');
     if (coverageEl) coverageEl.textContent = isTr()
-      ? `${verified.length} / ${app.items.length} ürün · 30 günlük geçmiş, son 7 günde satış ve 15 dakikadan yeni ilan`
-      : `${verified.length} / ${app.items.length} items · 30-day history, sale within 7 days, listing under 15 min old`;
+      ? `${verified.length} / ${app.items.length} ürün · Son 24s Steam satış geçmişi ve güncel ilan doğrulandı`
+      : `${verified.length} / ${app.items.length} items · Last 24h Steam sales history & current listing verified`;
     const advisor = analyzeCapitalStrategies(
       pool,
       {
@@ -3330,8 +3347,10 @@ export function initCalculatorView(app) {
     });
   });
 
-  // Auto-fill best live strategy for current budget
+  // Auto-fill best live strategy for current budget (V14 priority -> legacy fallback)
   document.getElementById('autoBestPairBtn')?.addEventListener('click', () => {
+    const v14Pick = v14Advisor.getActivePlan();
+    if (v14Pick) return app.applyBasket(v14Pick);
     if (app.settings.splitMode && lastBasket) return app.applyBasket(lastBasket);
     const best = lastAdvisorResult?.bestBenchmark;
     if (!best) {

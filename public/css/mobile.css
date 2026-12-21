@@ -623,3 +623,43 @@ label {
       grid-column: 1 / -1;
     }
   }
+
+
+/* SPREAD V14.0 — Mobile & Tablet Responsive Precision (390px & 768px) */
+@media (max-width: 768px) {
+  .v14-studio {
+    padding: 12px;
+  }
+
+  .v14-profiles-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .v14-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .v14-bp-profit-col {
+    text-align: left;
+  }
+
+  .v14-bp-profit-big {
+    font-size: 19px;
+  }
+}
+
+@media (max-width: 480px) {
+  .v14-profiles-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .v14-blueprint-box {
+    padding: 12px;
+  }
+
+  .v14-nudge-btn {
+    width: 100%;
+    font-size: 11.5px;
+  }
+}

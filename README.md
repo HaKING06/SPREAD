@@ -1,36 +1,37 @@
 <div align="center">
   <img src="public/assets/brand/banner.jpg" alt="SPREAD — CS2 Arbitrage Calculator & Live Spread Terminal (spread.haking.tr)" width="100%" />
 
-  <h1>SPREAD V13.2.1 — CS2 Arbitrage Terminal &amp; Quant Desk</h1>
+  <h1>SPREAD V14.0 — Next-Generation CS2 Arbitrage Intelligence Platform</h1>
 
   <p>
-    <strong>Zero-login, open-source quantitative terminal</strong> for <strong>CSFloat &amp; Youpin898 ↔ Steam Community Market</strong> two-way CS2 arbitrage — powered by <strong>real Steam 7d/30d sales history</strong>, <strong>354+ Doppler &amp; Gamma Doppler phases</strong>, a <strong>Single vs. Basket Meta-Arbitrator</strong>, <strong>500-trial Monte Carlo CVaR</strong>, exact Valve cent math, and a 100% local SHA-256 browser vault.
+    <strong>Zero-login, open-source quantitative CS2 arbitrage platform</strong> for <strong>CSFloat, Youpin898 &amp; Steam Community Market</strong> — featuring a <strong>Joint Two-Leg Integer-Cent Knapsack Optimizer</strong>, <strong>12 Distinct Strategy Profiles</strong>, <strong>5-Scenario Clearing-Price Estimation</strong>, <strong>10-Scenario Dynamic Re-Optimized Stress Testing</strong>, <strong>24/7 Autonomous Steam &amp; CSFloat Data Intelligence (Cloudflare Workers + KV + D1 + GitHub Actions)</strong>, and <strong>Walk-Forward Backtesting</strong>.
   </p>
 
   <p>
     <a href="https://spread.haking.tr"><strong>Launch Live Terminal (spread.haking.tr)</strong></a> ·
-    <a href="#why-spread-v12">Why SPREAD</a> ·
-    <a href="#core-capabilities">Capabilities</a> ·
-    <a href="#architecture--live-api">Architecture &amp; API</a> ·
-    <a href="#quick-start-zero-dependencies">Quick Start</a> ·
-    <a href="SECURITY.md">Security</a>
+    <a href="ARCHITECTURE.md">Architecture</a> ·
+    <a href="PROFIT_ENGINE.md">Profit Engine</a> ·
+    <a href="RISK_MODEL.md">Risk Model</a> ·
+    <a href="DATA_SOURCES.md">Data Sources</a> ·
+    <a href="BENCHMARK_RESULTS.md">Benchmarks</a> ·
+    <a href="LIVE_TEST_REPORT.md">Live Tests</a> ·
+    <a href="CHANGELOG.md">Changelog</a>
   </p>
 
   <p>
     <a href="https://spread.haking.tr"><img src="https://img.shields.io/badge/Live-spread.haking.tr-F0B90B?style=flat-square" alt="Live Terminal" /></a>
-    <img src="https://img.shields.io/badge/Release-V13.2.1-10D981?style=flat-square" alt="SPREAD V13.2.1" />
-    <img src="https://img.shields.io/badge/Catalog-6,000%2B%20Skins%20%7C%20354%20Doppler%20Phases-38BDF8?style=flat-square" alt="Catalog" />
-    <img src="https://img.shields.io/badge/Global%20Lookup-20,000%2B%20Items-6366F1?style=flat-square" alt="Global Lookup" />
+    <img src="https://img.shields.io/badge/Release-V14.0.0-10D981?style=flat-square" alt="SPREAD V14.0.0" />
+    <img src="https://img.shields.io/badge/Strategies-12%20Profiles%20%7C%204%20Cross%20Routes-38BDF8?style=flat-square" alt="Strategies" />
+    <img src="https://img.shields.io/badge/Catalog-6,000%2B%20Skins%20%7C%2020,000%2B%20Lookup-6366F1?style=flat-square" alt="Catalog" />
     <img src="https://img.shields.io/badge/Security-Zero%20Login%20%7C%20Strict%20CSP-10D981?style=flat-square" alt="Security" />
-    <img src="https://img.shields.io/badge/i18n-EN%20%7C%20TR%20Auto-F59E0B?style=flat-square" alt="Bilingual EN/TR" />
-    <img src="https://img.shields.io/badge/Edge-Cloudflare%20Workers-F38020?style=flat-square" alt="Cloudflare Workers" />
+    <img src="https://img.shields.io/badge/Infra-Cloudflare%20Workers%20%2B%20D1%20%2B%20KV-F38020?style=flat-square" alt="Cloudflare" />
     <img src="https://img.shields.io/badge/License-MIT-A855F7?style=flat-square" alt="MIT License" />
   </p>
 </div>
 
 ---
 
-## Why SPREAD V12?
+## Why SPREAD V14.0?
 
 Naive CS2 arbitrage sheets compare a discounted CSFloat listing against the **lowest active Steam Ask** — ignoring whether anyone actually buys at that price, ignoring Valve's minimum cent fee traps, and ignoring how long 30 identical skins take to clear an order book.
 
@@ -49,7 +50,7 @@ Naive CS2 arbitrage sheets compare a discounted CSFloat listing against the **lo
   [Net Cash Profit when M₁ × M₂ > 1.0000]  after fees, whole-unit sizing and slippage. Steam balance excluded.
 ```
 
-| Problem in Typical Spread Tables | How SPREAD V13.2.1 Solves It |
+| Problem in Typical Spread Tables | How SPREAD V14.0 Solves It |
 | :--- | :--- |
 | **Phantom Lowest Steam Ask** (e.g. `\$880` Ask when last sales cleared at `\$811–\$856`) | Extracts **wear-matched real Steam 7d/30d transactions**, auto-prices Step 1 at **Realistic Clearing Value (`stReal`)**, and gives 1-click presets (`Realistic Sell`, `Last Sale`, `Lowest Ask`, `Instant Buy-Order`). |
 | **Fake Cross-Market Volume** (showing P2P sales on Step 1 Steam sells or leaking CSFloat stats in Youpin mode) | **Directional Liquidity Physics**: Step 1 strictly tracks **Steam sales & Steam order-book histograms**; Step 2 strictly tracks the active cashout market (**CSFloat real sales graph** or **Youpin898 live Bid/Ask**). |

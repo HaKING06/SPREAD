@@ -1,8 +1,10 @@
-import {cashFields,readCollector,collectMarkets} from './collector.js';
+import { cashFields, readCollector, collectMarkets } from './collector.js';
 import { readSkinport, historyUrl, validateVolume } from './volume.js';
 import { BRAND, PATH_TO_TAB, ROUTES } from '../public/js/core/config.js';
 import { DICT } from '../public/js/core/i18n.js';
 import { calcRealisticSteamSell, steamRecord, steamFields } from './steam-history.js';
+import { readProviderHealth, readWalkForwardReport } from './d1-store.js';
+import { runV14StrategySuite } from '../public/js/core/strategy-profiles.js';
 /**
  * SPREAD (spread.haking.tr) — Cloudflare Worker + Static Assets Entry Point
  *
@@ -108,17 +110,34 @@ function expandSearchTokens(normQ) {
   return out;
 }
 
+let inFlightMarketPromise = null;
+
 async function readEvidence(env) {
-  const [steam,state]=await Promise.all([readSteamFeed(),readCollector(env).catch(()=>({}))]);
-  for (const [name,row] of Object.entries(state.steam||{})) {
-    if (row.observed > (steam[name]?.observed||0)) steam[name]=row;
+  const [steam, cfFeed, state] = await Promise.all([
+    readSteamFeed(),
+    readCsfloatFeed(),
+    readCollector(env).catch(() => ({}))
+  ]);
+  for (const [name, row] of Object.entries(state.steam || {})) {
+    if (row.observed > (steam[name]?.observed || 0)) steam[name] = row;
   }
-  return {steam,cash:state.cash||{},stats:state.stats||{}};
+  const cash = { ...cfFeed };
+  for (const [name, row] of Object.entries(state.cash || {})) {
+    if (row.at > (cash[name]?.at || 0)) cash[name] = row;
+  }
+  return { steam, cash, stats: state.stats || {} };
 }
 
 async function readSteamFeed() {
   try {
-    const data = await fetchJsonWithTimeout('https://raw.githubusercontent.com/HaKING06/SPREAD/steam-data/steam.json',4500);
+    const data = await fetchJsonWithTimeout('https://raw.githubusercontent.com/HaKING06/SPREAD/steam-data/steam.json', 4500);
+    return data && typeof data === 'object' ? data : {};
+  } catch { return {}; }
+}
+
+async function readCsfloatFeed() {
+  try {
+    const data = await fetchJsonWithTimeout('https://raw.githubusercontent.com/HaKING06/SPREAD/csfloat-data/csfloat.json', 4500);
     return data && typeof data === 'object' ? data : {};
   } catch { return {}; }
 }
@@ -127,7 +146,7 @@ async function handleApiMarket(request, env, ctx) {
   const url = new URL(request.url);
   const forceRefresh = url.searchParams.get('refresh') === '1';
   const cache = ctx.cache || caches.default;
-  const cacheKey = new Request(url.origin + '/api/market?v=10', { method: 'GET' });
+  const cacheKey = new Request(url.origin + '/api/market?v=14', { method: 'GET' });
 
   if (!forceRefresh) {
     try {
@@ -196,7 +215,7 @@ async function handleApiMarket(request, env, ctx) {
     }
     const histories = historyRes.value?.steam || {};
     const cashGraph = historyRes.value?.cash || {};
-    let historyCount = 0, askCount = 0;
+    let historyCount = 0, askCount = 0, recentAskCount = 0, dailyHistoryCount = 0, csfloatHistoryCount = 0;
     const prices = {};
     let liveCount = 0;
     let steamCount = 0;
@@ -242,12 +261,16 @@ async function handleApiMarket(request, env, ctx) {
         if (bPrice) buffCount++;
         if (skinport.has(key)) volumeCount++;
         const verified = ph ? {} : steamFields(histories[key]);
+        const cashEv = ph ? {} : cashFields(cashGraph[key]);
         if (verified.stHist) historyCount++;
+        if (verified.stDailyHist) dailyHistoryCount++;
         if (verified.stAskVerifiedAt) askCount++;
+        if (verified.stRecentAskAt) recentAskCount++;
+        if (cashEv.cfVerifiedAt) csfloatHistoryCount++;
         prices[key] = {
           ...verified,
           waxSteam: ph ? 0 : ref.get(baseMhn) || 0,
-          ...(ph ? {} : cashFields(cashGraph[key])),
+          ...cashEv,
           s: round2(effSteamUsd),
           s7: round2(st7 || effSteamUsd),
           s30: round2(st30 || effSteamUsd),
@@ -274,8 +297,15 @@ async function handleApiMarket(request, env, ctx) {
     if (!liveCount) return Response.json({ ok: false, error: 'No matching live prices' }, { status: 503 });
     const payload = {
       ok: true,
+      version: '14.0.0',
       mode: 'live-edge',
-      steamEvidence: { historyCount, askCount },
+      steamEvidence: {
+        historyCount,
+        dailyHistoryCount,
+        askCount,
+        recentAskCount,
+        csfloatHistoryCount
+      },
       waxReferences: ref.size,
       updatedAt: new Date().toISOString(),
       sourceTimes,
@@ -299,7 +329,7 @@ async function handleApiMarket(request, env, ctx) {
       status: 200,
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': `public, max-age=${MARKET_CACHE_TTL}, s-maxage=${MARKET_CACHE_TTL}`,
+        'Cache-Control': `public, max-age=${MARKET_CACHE_TTL}, s-maxage=${MARKET_CACHE_TTL}, stale-while-revalidate=120`,
         'X-Spread-Cache': 'MISS',
         'X-Content-Type-Options': 'nosniff'
       }
@@ -350,6 +380,69 @@ export function parseCsfloatGraph(arr, now = Date.now()) {
   if (!days.size) return null;
   const sold24h = (days.get(0) || 0) + Math.round((days.get(1) || 0) * (1 - now % dayMs / dayMs));
   return { live: true, sold24h, sold7d, sold30d, peakDay7, peakDay30, avg7Usd: priced ? round2(weighted / priced / 100) : 0 };
+}
+
+export function parseCsfloatGraphDetailed(arr, now = Date.now()) {
+  const base = parseCsfloatGraph(arr, now);
+  if (!base) return null;
+  const dayMs = 86400000;
+  const seen = new Set();
+  const prices7 = [];
+  const prices30 = [];
+  const dailySeries = [];
+  let sold90d = 0;
+
+  for (const row of arr) {
+    const day = Date.parse(row?.day);
+    if (!Number.isFinite(day) || day > now || !Number.isSafeInteger(row.count) || row.count < 0) continue;
+    const age = Math.floor(now / dayMs) - Math.floor(day / dayMs);
+    if (seen.has(age)) continue;
+    seen.add(age);
+    if (age < 90) sold90d += row.count;
+    const usd = price(row.avg_price) ? row.avg_price / 100 : 0;
+    if (age < 30 && usd > 0 && row.count > 0) {
+      prices30.push({ p: usd, w: row.count });
+      dailySeries.push({ age, p: usd });
+      if (age < 7) prices7.push({ p: usd, w: row.count });
+    }
+  }
+
+  const wMed = (list) => {
+    if (!list.length) return 0;
+    const sorted = [...list].sort((a, b) => a.p - b.p);
+    const total = sorted.reduce((s, r) => s + r.w, 0);
+    let acc = 0;
+    for (const r of sorted) {
+      acc += r.w;
+      if (acc >= total * 0.5) return round2(r.p);
+    }
+    return round2(sorted[sorted.length - 1].p);
+  };
+
+  dailySeries.sort((a, b) => b.age - a.age);
+  const rets = [];
+  for (let i = 1; i < dailySeries.length; i++) {
+    const prev = dailySeries[i - 1].p;
+    const curr = dailySeries[i].p;
+    if (prev > 0 && curr > 0) {
+      const r = Math.log(curr / prev);
+      if (Math.abs(r) < 0.6) rets.push(r);
+    }
+  }
+  let sigmaDailyPct = 0;
+  if (rets.length >= 4) {
+    const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+    const variance = rets.reduce((s, r) => s + (r - mean) ** 2, 0) / (rets.length - 1);
+    sigmaDailyPct = Math.round(Math.sqrt(variance) * 10000) / 100;
+  }
+
+  return {
+    ...base,
+    sold90d,
+    med7Usd: wMed(prices7),
+    med30Usd: wMed(prices30),
+    sigmaDailyPct
+  };
 }
 
 function parseSteamSummaryCount(htmlStr) {
@@ -433,17 +526,13 @@ function parseSteamSummaryCount(htmlStr) {
           const fallback = saved[name];
           const cached = steamFields(fallback);
           const complete = cached.stHist && cached.stSellOrd;
+          // V14: Removed dead Steam itemordershistogram endpoint (retired HTTP 404 by Valve -> saves 33% Steam quota!).
+          // Orderbook ask levels & bid floor are extracted directly from the listings HTML page.
           const stPoTask = steamPaused || complete ? Promise.resolve(null) : fetchJsonWithTimeout(
             `https://steamcommunity.com/market/priceoverview/?appid=730&currency=1&market_hash_name=${enc}`,
             4500
           );
-          const stHistTask =
-            !steamPaused && !complete && nid > 0
-              ? fetchJsonWithTimeout(
-                `https://steamcommunity.com/market/itemordershistogram?country=US&language=english&currency=1&item_nameid=${nid}&two_factor=0`,
-                4500
-              )
-              : Promise.resolve(null);
+          const stHistTask = Promise.resolve(null);
           const stSalesTask = steamPaused || cached.stHist ? Promise.resolve(null) : fetchTextWithTimeout(`https://steamcommunity.com/market/listings/730/${enc}`, 7000);
           const cfTask =
             !cashPaused && mkt === 'CSFLOAT' && baseQueryName === name
@@ -534,7 +623,7 @@ function parseSteamSummaryCount(htmlStr) {
             }
           }
           if (mkt === 'CSFLOAT' && cfRes?.status === 'fulfilled' && cfRes.value) {
-            const parsedCf = parseCsfloatGraph(cfRes.value);
+            const parsedCf = parseCsfloatGraphDetailed(cfRes.value);
             if (parsedCf) entry.csfloat = parsedCf;
           }
           if (entry.live || entry.csfloat?.live) {
@@ -853,19 +942,136 @@ function parseSteamSummaryCount(htmlStr) {
       .transform(response);
   }
 
+  async function buildHourlyBacktestSnapshot(env, now = Date.now()) {
+    const req = new Request('https://spread.haking.tr/api/market');
+    const res = await handleApiMarket(req, env, { waitUntil() {} });
+    if (!res.ok) return null;
+    const market = await res.json();
+    const catRes = await env.ASSETS.fetch(new Request('https://spread.haking.tr/data/catalog.json'));
+    if (!catRes.ok) return null;
+    const catalog = (await catRes.json()).items || [];
+    const items = catalog.filter((i) => market.prices?.[i.n] && !i.ph).map((i) => ({ ...i, ...market.prices[i.n] }));
+    if (!items.length) return null;
+
+    const opts = { marketplace: 'CSFLOAT', sellFeePct: 2.0, buyFeePct: 0, withdrawFeePct: 0 };
+    const recommendations = [];
+    const trackedNames = new Set();
+    const bucketHour = Math.floor(now / 3600000);
+
+    for (const budgetUsd of [50, 150, 300, 900]) {
+      const suite = runV14StrategySuite(items, opts, budgetUsd, { now });
+      for (const pid of ['SPREAD_AI', 'MAX_NET_PROFIT']) {
+        const plan = suite.profiles.find((p) => p.id === pid)?.plan;
+        if (!plan) continue;
+        recommendations.push({
+          id: `${bucketHour}_${pid}_${budgetUsd}`,
+          createdAt: now,
+          budgetUsd,
+          profileId: pid,
+          marketplace: 'CSFLOAT',
+          expectedProfitUsd: plan.cashOnlyProfitUsd,
+          expectedRoiPct: plan.cashOnlyRoiPct,
+          expectedDays: plan.avgDays,
+          entryCostUsd: plan.entryCostUsd,
+          verifiedStatus: plan.verifiedStatus,
+          l1: plan.leg1Lines.map((l) => ({ n: l.item.n, qty: l.qty, unitBuyUsd: l.unitBuyUsd, unitSteamUsd: l.unitSteamUsd })),
+          l2: plan.leg2Lines.map((l) => ({ n: l.item.n, qty: l.qty, unitSteamUsd: l.unitSteamUsd, unitSellUsd: l.unitSellUsd }))
+        });
+        for (const l of [...plan.leg1Lines, ...plan.leg2Lines]) trackedNames.add(l.item.n);
+      }
+    }
+
+    const snapshots = [];
+    for (const n of trackedNames) {
+      const p = market.prices[n];
+      if (!p) continue;
+      snapshots.push({
+        itemName: n,
+        observedAt: now,
+        steamRealistic: p.stEwma || p.stReal || p.s || 0,
+        steamAsk: p.stSellOrd || p.stRecentAsk || p.s || 0,
+        csfloatAsk: p.cf || 0,
+        youpinAsk: p.yp || 0,
+        buffAsk: p.b || 0,
+        stSold7d: p.st7 || 0,
+        cfSold7d: p.cf7 || 0
+      });
+    }
+    return { recommendations, snapshots };
+  }
+
   export default {
-      async scheduled(event,env,ctx) {
-        ctx.waitUntil(collectMarkets(env,parseCsfloatGraph));
+      async scheduled(event, env, ctx) {
+        ctx.waitUntil(collectMarkets(env, parseCsfloatGraphDetailed, Date.now(), buildHourlyBacktestSnapshot));
       },
       async fetch(request, env, ctx) {
         const url = new URL(request.url);
 
         if (url.pathname === '/api/collector' && request.method === 'GET') {
-          const {started,finished,size,steam,cash,stats}=await readCollector(env);
-          return Response.json({archiveConfigured:Boolean(env.CS2_SH_API_KEY),started,finished,size,steam:Object.keys(steam||{}).length,
-            cash:Object.keys(cash||{}).length,stats},{headers:{'Cache-Control':'no-store'}});
+          const { started, finished, size, steam, cash, stats } = await readCollector(env);
+          const ev = await readEvidence(env);
+          return Response.json({
+            version: '14.0.0',
+            archiveConfigured: Boolean(env.CS2_SH_API_KEY),
+            d1Configured: Boolean(env.SPREAD_DB),
+            started,
+            finished,
+            size,
+            steam: Object.keys(steam || {}).length,
+            cash: Object.keys(cash || {}).length,
+            totalSteamFeed: Object.keys(ev.steam || {}).length,
+            totalCsfloatFeed: Object.keys(ev.cash || {}).length,
+            stats
+          }, { headers: { 'Cache-Control': 'no-store' } });
         }
+
+        if (url.pathname === '/api/health' && request.method === 'GET') {
+          const [collector, ev, providers] = await Promise.all([
+            readCollector(env).catch(() => ({})),
+            readEvidence(env).catch(() => ({ steam: {}, cash: {}, stats: {} })),
+            readProviderHealth(env)
+          ]);
+          const now = Date.now();
+          let freshSteam6h = 0, freshSteam24h = 0, freshCf24h = 0;
+          for (const row of Object.values(ev.steam || {})) {
+            if (now - (row.observed || 0) < 6 * 3600000) freshSteam6h++;
+            if (now - (row.observed || 0) < 24 * 3600000) freshSteam24h++;
+          }
+          for (const row of Object.values(ev.cash || {})) {
+            if (now - (row.at || 0) < 24 * 3600000) freshCf24h++;
+          }
+          return Response.json({
+            ok: true,
+            version: '14.0.0',
+            updatedAt: new Date(now).toISOString(),
+            archiveConfigured: Boolean(env.CS2_SH_API_KEY),
+            d1Configured: Boolean(env.SPREAD_DB),
+            evidence: {
+              steamTotal: Object.keys(ev.steam || {}).length,
+              steamFresh6h: freshSteam6h,
+              steamFresh24h: freshSteam24h,
+              csfloatTotal: Object.keys(ev.cash || {}).length,
+              csfloatFresh24h: freshCf24h
+            },
+            collectorStats: collector.stats || {},
+            providers
+          }, { headers: { 'Cache-Control': 'public, max-age=30, s-maxage=30' } });
+        }
+
+        if (url.pathname === '/api/backtest' && request.method === 'GET') {
+          const report = await readWalkForwardReport(env);
+          return Response.json({ ok: true, version: '14.0.0', ...report }, {
+            headers: { 'Cache-Control': 'public, max-age=300, s-maxage=300' }
+          });
+        }
+
         if (url.pathname === '/api/market' && request.method === 'GET') {
+          if (!inFlightMarketPromise && url.searchParams.get('refresh') !== '1') {
+            inFlightMarketPromise = handleApiMarket(request, env, ctx).finally(() => {
+              inFlightMarketPromise = null;
+            });
+            return (await inFlightMarketPromise).clone();
+          }
           return handleApiMarket(request, env, ctx);
         }
 

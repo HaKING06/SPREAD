@@ -1,0 +1,50 @@
+name: CSFloat sales history
+on:
+  schedule:
+    - cron: '12,42 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/csfloat.yml', 'scripts/collect-csfloat.mjs', 'src/worker.js']
+permissions:
+  contents: write
+concurrency: spread-csfloat-publisher
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read previous CSFloat observations
+        run: |
+          if git ls-remote --exit-code origin refs/heads/csfloat-data; then
+            git fetch --depth=1 origin refs/heads/csfloat-data
+            git show FETCH_HEAD:csfloat.json > csfloat.json 2>/dev/null || echo '{}' > csfloat.json
+            git show FETCH_HEAD:csfloat-retry.txt > csfloat-retry.txt 2>/dev/null || echo '0' > csfloat-retry.txt
+          else
+            echo '{}' > csfloat.json
+            echo '0' > csfloat-retry.txt
+          fi
+      - name: Collect prioritized CSFloat sales graphs
+        run: |
+          node scripts/collect-csfloat.mjs
+      - name: Publish updated CSFloat history branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/csfloat.index"
+          git read-tree --empty
+          git add -f csfloat.json csfloat-retry.txt
+          parent=()
+          if git ls-remote --exit-code origin refs/heads/csfloat-data; then
+            git fetch --depth=1 origin refs/heads/csfloat-data
+            if git show FETCH_HEAD:csfloat-retry.txt 2>/dev/null | cmp -s - csfloat-retry.txt && git show FETCH_HEAD:csfloat.json 2>/dev/null | cmp -s - csfloat.json; then
+              exit 0
+            fi
+            parent=(-p FETCH_HEAD)
+          fi
+          commit=$(git commit-tree "$(git write-tree)" "${parent[@]}" -m "Update prioritized CSFloat sales history")
+          git push origin "$commit:refs/heads/csfloat-data"

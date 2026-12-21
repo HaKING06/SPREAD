@@ -18,5 +18,10 @@ run_worker_first = [
 binding = "SPREAD_EVIDENCE"
 id = "62fb1e3b5df446c8a0c75775156a72ed"
 
+[[d1_databases]]
+binding = "SPREAD_DB"
+database_name = "spread-intel"
+database_id = "ccaabd75-10b6-45d3-bc06-e09faeb322c4"
+
 [triggers]
 crons = ["*/2 * * * *"]

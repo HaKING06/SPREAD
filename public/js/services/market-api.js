@@ -8,8 +8,10 @@ import { DEFAULT_FX_RATES } from '../core/config.js';
 const VERIFY_TTL_MS = 15 * 60 * 1000;
 const VERIFY_RETRY_MS = 60 * 1000;
 const VERIFIED_STEAM_FIELDS = [
-  'st24', 'st24Checked', 'st24VerifiedAt', 'stHist', 'st7', 'st30', 'stLast', 'stLastH',
-  'stAvg7', 'stAvg30', 'stPeakDay30', 'stMedian30', 'stReal', 'stSales', 'stMed', 'stBuyOrd',
+  'st24', 'st24Checked', 'st24VerifiedAt', 'stHist', 'stDailyHist', 'st3', 'st7', 'st14', 'st30', 'st90',
+  'stLast', 'stLastH', 'stAvg7', 'stAvg30', 'stPeakDay30', 'stMedian30', 'stMed7', 'stEwma',
+  'stQ15', 'stQ25', 'stQ75', 'stQ85', 'stEffDays30', 'stSigmaDaily', 'stMadRatio30',
+  'stReal', 'stSales', 'stMed', 'stBuyOrd', 'stRecentAsk', 'stRecentAskAt', 'stRecentBid', 'stRecentLevels',
   'stHistoryVerifiedAt', 'stPeakDay7', 'stHistoryScope', 'stSellOrd', 'stAskLevels', 'stSellCnt', 'stBuyCnt', 'stVerifiedAt', 'stAskVerifiedAt'
 ];
 
@@ -95,23 +97,44 @@ function mergeCatalogAndPrices(catalogItems, priceMap, customItems = []) {
       cf24: Number(p.cf24) || 0,
       cf7: Number(p.cf7) || 0,
       cf30: Number(p.cf30) || 0,
+      cf90: Number(p.cf90) || 0,
       cfAvg7: Number(p.cfAvg7) || 0,
+      cfMed7: Number(p.cfMed7) || 0,
+      cfMed30: Number(p.cfMed30) || 0,
+      cfSigmaDaily: Number(p.cfSigmaDaily) || 0,
       cfVerifiedAt: Number(p.cfVerifiedAt) || 0,
       st24: Number(p.st24) || 0,
       st24Checked: Boolean(p.st24Checked),
       st24VerifiedAt: p.st24VerifiedAt,
       stHist: Boolean(p.stHist),
+      stDailyHist: Boolean(p.stDailyHist),
       stHistoryScope: p.stHistoryScope || null,
       stVerifiedAt: Number(p.stVerifiedAt) || 0,
       stAskVerifiedAt: Number(p.stAskVerifiedAt) || 0,
+      stRecentAsk: Number(p.stRecentAsk) || 0,
+      stRecentAskAt: Number(p.stRecentAskAt) || 0,
+      stRecentBid: Number(p.stRecentBid) || 0,
+      stRecentLevels: Array.isArray(p.stRecentLevels) ? p.stRecentLevels : [],
+      st3: Number(p.st3) || 0,
       st7: Number(p.st7) || 0,
+      st14: Number(p.st14) || 0,
       st30: Number(p.st30) || 0,
+      st90: Number(p.st90) || 0,
       stLast: Number(p.stLast) || 0,
       stLastH: Number(p.stLastH) || 0,
       stAvg7: Number(p.stAvg7) || 0,
       stAvg30: Number(p.stAvg30) || 0,
       stPeakDay30: Number(p.stPeakDay30) || 0,
       stMedian30: Number(p.stMedian30) || 0,
+      stMed7: Number(p.stMed7) || 0,
+      stEwma: Number(p.stEwma) || 0,
+      stQ15: Number(p.stQ15) || 0,
+      stQ25: Number(p.stQ25) || 0,
+      stQ75: Number(p.stQ75) || 0,
+      stQ85: Number(p.stQ85) || 0,
+      stEffDays30: Number(p.stEffDays30) || 0,
+      stSigmaDaily: Number(p.stSigmaDaily) || 0,
+      stMadRatio30: Number(p.stMadRatio30) || 0,
       stReal: Number(p.stReal) || 0,
       stSales: Array.isArray(p.stSales) ? p.stSales : [],
       stMed: Number(p.stMed) || 0,
@@ -137,6 +160,7 @@ export class MarketService {
     this.updatedAt = null;
     this.fxUpdatedAt = null;
     this.feeds = {};
+    this.steamEvidence = {};
     this.steamLiveCache = new Map();
     this.syncGeneration = 0;
   }
@@ -161,7 +185,7 @@ export class MarketService {
   async syncLive(customItems = [], forceRefresh = false) {
     const generation = ++this.syncGeneration;
     const [marketRes, fxRes] = await Promise.allSettled([
-      fetchJsonSafe(`/api/market?v=10${forceRefresh ? '&refresh=1' : ''}`, 18000),
+      fetchJsonSafe(`/api/market?v=14${forceRefresh ? '&refresh=1' : ''}`, 18000),
       this.fetchLiveFx()
     ]);
 
@@ -183,8 +207,10 @@ export class MarketService {
         if (fresh(prev?.stAskVerifiedAt) && prev.stAskVerifiedAt > (val.stAskVerifiedAt || 0)) {
           for (const field of ['stAskVerifiedAt','stSellOrd','stAskLevels','stSellCnt']) next[field] = prev[field];
         }
-        if (fresh(prev?.cfVerifiedAt)) {
-          for (const field of ['cf24','cf7','cf30','cfPeakDay7','cfPeakDay30','cfAvg7','cfVerifiedAt']) next[field] = prev[field];
+        if (fresh(prev?.cfVerifiedAt) && prev.cfVerifiedAt > (val.cfVerifiedAt || 0)) {
+          for (const field of ['cf24','cf7','cf30','cf90','cfPeakDay7','cfPeakDay30','cfAvg7','cfMed7','cfMed30','cfSigmaDaily','cfVerifiedAt']) {
+            if (prev[field] != null) next[field] = prev[field];
+          }
         }
         mergedPrices[k] = next;
       }
@@ -194,6 +220,7 @@ export class MarketService {
         this.sourceMode = payload.mode || 'live-edge';
         this.updatedAt = payload.updatedAt;
         this.feeds = payload.feeds || {};
+        this.steamEvidence = payload.steamEvidence || {};
         marketUpdated = true;
       }
     }

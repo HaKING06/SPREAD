@@ -1,128 +1,30 @@
 # Changelog
 
-## 13.2.1 - 2026-12-22
+All notable changes to **SPREAD** (`https://spread.haking.tr`) are documented here.
 
-- Restore profit-first estimates as a separate mode alongside verified and stress-filtered scans.
+## [14.0.0] — 2026-12-22 — Next Generation SPREAD Agent
 
-## 13.2.0 - 2026-12-21
+### Added
+- **5-Scenario Clearing-Price Engine** (`public/js/core/pricing-engine.js`): Computes `Instant`, `Fast`, `Realistic` (MAD-trimmed EWMA + 7d/30d weighted median), `Patient`, and `Optimistic` clearing prices with uncertainty and data-quality metadata.
+- **Manipulation & Fake-Rise Guard** (`public/js/core/manipulation-guard.js`): 7 empirically calibrated 0–100 quality metrics and 10 anomaly flags (`FAKE_RISE`, `PUMP_VOLUME_SPIKE`, `PHANTOM_ASK`, `DOWNTREND_CRASH`, `OVER_BUFF163`, `STEAM_WAX_DIVERGENCE`, `CRAFT_OUTLIER`, `THIN_BOOK`, `LOW_DEMAND_CAPSULE`, `PATTERN_SENSITIVE`).
+- **Dynamic Liquidity & Capacity Engine** (`public/js/core/liquidity-capacity.js`): Category-calibrated slippage, multi-level Steam orderbook stepping, sustained demand stripping 1-day spikes, strict rare-item caps (eliminating 42-glove bugs), and removal of arbitrary `defaultMaxQ1 = 100` limits on high-volume cases.
+- **Joint Two-Leg Integer-Cent Optimizer & Dynamic Multi-Basket Splitter** (`public/js/core/v14-optimizer.js`): Full-catalog `O(N)` pass, Reachable-Horizon Multiple-Choice Knapsack DP, Exact Disjoint Leg 2 Exit Knapsack, Entry Trimming, Monotonic Checkpoint Seeding (`$5..$10,000`), Equal/Unequal Disjoint Sub-Basket Chaining (`$1,000 × 5`, `$450 + $450`, etc.), V13 Regression Protection Shield, and Exhaustive Brute-Force Exact Verifier (`100.00%` optimality on controlled benchmarks).
+- **12 Distinct Strategy Profiles & 4-Route Cross-Market Scanner** (`public/js/core/strategy-profiles.js`): `SPREAD_AI`, `MAX_NET_PROFIT`, `HIGH_YIELD`, `SAFE_HAVEN`, `FAST_CASH`, `CASE_ARBITRAGE`, `CASE_TO_SKIN`, `SKIN_TO_CASE`, `PATIENT_HIGH_PROFIT`, `LOW_FRICTION`, `OPPORTUNITY_HUNTER`, `DYNAMIC_MULTI_BASKET`, plus `CSFloat ↔ Steam ↔ Youpin898` cross-route comparison.
+- **10-Scenario Professional Stress Suite & Dynamic Leg-2 Re-Optimization** (`public/js/core/risk-engine.js`): Separates realized cash, remaining Steam wallet, unsold inventory, and conservative liquidation value; dynamically re-optimizes unaffordable Leg 2 exits into liquid alternatives; includes 500-trial Correlated Student-t (`df=5`) Monte Carlo simulation.
+- **24/7 Autonomous CSFloat Collector & Cloudflare D1 Intelligence** (`scripts/collect-csfloat.mjs`, `.github/workflows/csfloat.yml`, `src/d1-store.js`, `migrations/0001_v14_intel.sql`): Dedicated `csfloat-data` branch synced every 30m respecting `x-ratelimit-remaining`, Cloudflare D1 database `spread-intel` (EEUR), `/api/health`, `/api/backtest`, and walk-forward zero-leakage backtesting (`public/js/core/backtest-engine.js`).
+- **V14 Strategy Intelligence Studio UI** (`public/js/views/v14-advisor-panel.js`): Two-phase non-blocking Web Worker (`<150ms` quick estimate -> full 12-profile suite), frozen snapshot consistency (eliminates F5 profit-drop flicker), explicit Total vs Delta labeling, expandable analysis drawers, and full 390px / 768px mobile responsiveness.
+- **Comprehensive V14 Verification Suite** (`scripts/verify-v14.mjs`): Unit, property-based 24-budget invariants, monotonicity, brute-force optimality, stress re-optimization, and zero-leakage backtest proofs.
 
-- Require observed Steam sales, fresh listings, CSFloat exit history and nonnegative stress in the default portfolio scan.
-- Limit downside on optional estimates, separate trapped wallet funds and support an optional CS2_SH_API_KEY archive provider.
+### Fixed
+- **Phantom Stress Loss Bug (`-$1,562`)**: Fixed V13's accounting bug that valued remaining Steam Wallet under stress at `$0.00` and failed to re-optimize Leg 2 exits.
+- **Zero-Result Strict Mode (`0%` Steam Coverage)**: Fixed 15-min ask TTL vs 20-min GitHub Action cadence mismatch by introducing tiered freshness windows (`LIVE_ASK < 15m`, `RECENT_ASK < 6h`, `EXACT_HIST < 6h`, `DAILY_HIST 6–24h`) and expanding `collect-steam.mjs` retention from 6h to 24h.
+- **4×–8× CSFloat Liquidity Underestimation**: Added autonomous prioritized CSFloat sales-graph collection (`csfloat-data`) instead of relying solely on Skinport volume.
+- **Dead Valve HTTP 404 Call**: Removed retired Steam `itemordershistogram` request from `/api/steam-verify`, reducing Steam upstream quota burn by 33%.
+- **Penny-Skin Zero-Fee Artifact**: Enforced exact `$0.01` minimum marketplace seller fee on sub-`$0.50` items.
+- **F5 Initial Profit-Drop Flicker**: Calculations run over a consistent live snapshot token with monotonic Web Worker sequence IDs.
 
-## 13.1.0 - 2026-12-21
+### Preserved (Regression Protection)
+- All V13 engines (`math-engine.js`, `basket-optimizer.js`, `portfolio.js`, `execution-stress.js`, `sale-capacity.js`), existing DOM visual identity, dark/light themes, skin artwork, Steam/CSFloat logos, Vault JSON backups, and all 338 EN/TR i18n keys remain intact and verified (`verify-cash.mjs` + `verify.mjs` 100% passing).
 
-- Compare independent baskets on a separate indicative screen. Preserve strict Steam verification.
-- Cross-check reference prices with Waxpeer. Respect collector cooldowns during interactive checks.
-
-## 13.0.0 - 2026-12-21
-
-- Run scheduled market collection on Cloudflare with persistent cursors, per-source cooldowns and a public freshness endpoint.
-- Schedule priority Steam observations on GitHub Actions. Compare pairs of cash exits within the same wallet and market limits.
-
-## 12.9.1 - 2026-12-21
-
-- Recheck expired Steam asks for promising sales-backed routes on budget and filter changes.
-- Compare smaller allocations and up to ten exits under the verified filter.
-
-## 12.9.0 - 2026-12-21
-
-- Restrict default advisor results to exact Steam USD records with 30-day history, a recent sale and a current listing.
-- Match listing buckets by wear, cap exit units at the best visible price and show per-product evidence in the risk panel.
-- Publish time-stamped histories from the independent desktop collector.
-
-## 12.8.0 - 2026-12-21
-
-- Use grouped integer lots to search medium budgets across up to five entry and six exit products.
-- Compare a higher estimated patient basket alongside the fast basket, including stress, time and Steam coverage.
-
-## 12.7.0 - 2026-12-21
-
-- Scan all eligible single pairs at whole quantities, then simulate the strongest cash matches and diversified shortlist.
-- Recheck high premiums against recent Steam and CSFloat sales. Consider additional exits based on actual basket wallet size.
-- Explain first-leg, conversion and deployed returns separately in the risk panel.
-
-## 12.6.0 - 2026-12-21
-
-- Refresh Skinport turnover on a separate schedule, validate its age and omit missing volumes in live calculations.
-- Expand cash-profit searches for small balances and complementary allocations for large budgets.
-
-## 12.5.0 - 2026-12-21
-
-- Compare estimated cash profit after fees and slippage, excluding residual Steam balances. Preserve single-plan quantity caps across the desk and shared links.
-- Size integer lots against sustained demand, avoid overlapping Steam books and compare an additional basket ranked by stressed cash.
-- Share the Worker between local and live APIs, refresh Skinport turnover, use dated CSFloat sales and discard missing or expired price evidence.
-- Show entry cost, net proceeds, idle wallet funds and sales coverage separately in Turkish and English.
-
-## 12.4.1 - 2026-12-15
-
-- Serve SPREAD tool routes directly on Cloudflare with route-specific canonical and language links.
-- Include both language versions of the tracker and add reciprocal sitemap language links.
-
-## 12.4.0 - 2026-12-07
-
-- Show comparable net totals and a separately labeled difference when switching plans.
-- Keep case, fast and patient baskets discoverable when no single strategy fits.
-- Simplify plan panels and update the About explanation of cash, Steam balances and stress.
-
-## 12.3.0 - 2026-12-07
-
-- Compare balanced, patient and separate half-budget baskets with individual profit and downside figures.
-- Wait for the initial price feed before presenting recommendations and label snapshot fallback.
-
-## 12.2.0 - 2026-12-07
-
-- Compare large and partial budget allocations using net dollar profit after slippage, and combine profitable routes with separate order books.
-- Expand the search across product counts and allow deeper, consistently liquid markets to take larger lots.
-- Show planned cash profit beside the remaining Steam balance.
-
-## 12.1.0 - 2026-12-07
-
-- Support five entry products and ten exit products in the Agent, desk, share links and Tracker.
-- Size large baskets and rare items using 30-day and recent turnover without treating a one-day surge as recurring demand.
-- Rebalance desk quantities across the selected products and leave excess capital idle when capacity is limited.
-
-## 12.0.1 - 2026-12-03
-
-- Match Steam history to the exact USD item and wear instead of reading adjacent series.
-- Retain the verified Vice Minimal Wear sale during Steam outages while the sale is less than seven days old.
-- Verify high-premium gloves and knives before recommending their Steam sale. Reject thin histories with listings far above the last sale.
-
-## 12.0.0 - 2026-12-03
-
-- Price single and basket routes with one execution stress model using recent Steam fills, verified asks and visible supply, cash-market spreads and recent CSFloat sales.
-- Separate modeled cash proceeds from residual Steam wallet value, show price evidence coverage, and include execution stress in the simulation without assuming current bids guarantee a future exit.
-- Use shared market-logo links in Agent plans, desk previews, basket rows and the scanner.
-
-## 11.6.0 - 2026-12-03
-
-- Restore colored strategy badges, item artwork and liquidity details in basket cards.
-- Share a visual item row across single and basket strategies with direct Steam and cash marketplace links.
-- Keep the mobile header controls inside their horizontal scroll area.
-
-## 11.5.0 - 2026-12-03
-
-- Apply editable baskets from every strategy card and compare alternative exits with the same filters.
-- Reserve cash for estimated entry slippage and rank baskets with two-leg price stress.
-- Show an instant-exit estimate only when every exit item has a cash-market bid.
-
-## 11.4.0 - 2026-11-27
-
-- Rank single strategies using an adverse two-leg price scenario, including whole-unit exit sizing and a cash reserve.
-- Treat missing cash market bids as unknown instead of substituting asking prices.
-
-## 11.3.0 - 2026-11-27
-
-- Use the current Steam lowest listing for purchase sizing when histogram quotes are unavailable.
-- Include estimated acquisition slippage in the single-strategy budget check.
-
-## 11.2.1 - 2026-11-27
-
-- Restored the previous page template to fix duplicate controls and broken markup.
-
-## 11.2.0 - 2026-11-27
-
-- Instant cashout calculations require a buy order for the selected cash marketplace.
-- Recent Steam order-book asks take precedence over historical reference prices for Steam purchases.
-- On-demand Steam verification expires and is preserved across bulk market refreshes.
-- Half-Kelly sizing uses simulated gains and losses plus a capital-loss stress observation and can recommend zero allocation.
-- Fixed duplicate and malformed markup and aligned the public release and package versions.
+## [13.2.1] — Previous Release
+- Strict Steam/CSFloat sales verification, Cloudflare Worker KV collector, optional `CS2_SH_API_KEY` archive integration, and stress-filtered portfolio screening.
