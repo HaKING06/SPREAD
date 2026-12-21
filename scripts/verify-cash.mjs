@@ -166,3 +166,9 @@ assert.equal(depthResult.item.stSellCnt,2);
 assert.equal(depthResult.m.steamUsd,95.59);
 assert.equal(depthOffer.item.stSellCnt,1);
 assert.equal(depthExit({...depthOffer,capacity:{qty:1}},16).item.stSellCnt,1);
+
+const checkFilters = {requireMulti:true,verifiedSearch:true};
+const smaller=optimizeMultiItemBasket(items,opts,500,checkFilters)?.plan;
+const larger=optimizeMultiItemBasket(items,opts,900,checkFilters)?.plan;
+assert.ok(smaller && larger && larger.cashOnlyProfitUsd >= smaller.cashOnlyProfitUsd);
+assert.ok(larger.entryCostUsd <= 900 && larger.totalSteamUsedUsd <= larger.totalNetSteamUsd);

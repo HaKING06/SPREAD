@@ -54,6 +54,7 @@ export function initCalculatorView(app) {
   let lastSteamVerifyKey = '';
   let comparisonView = null;
   const quoteAttempts = new Map();
+  const evidenceChecks = new Map();
   const entryHistoryAttempts = new Map();
   let liveSteamMap = {};
 
@@ -1236,7 +1237,11 @@ export function initCalculatorView(app) {
       for (const n of missing) quoteAttempts.set(market + ':' + n, now);
       let changed = false;
       for (let i = 0; i < missing.length; i += 6) {
-        if (dataset !== app.items || app.settings.marketplace !== market) return;
+        if (dataset !== app.items || app.settings.marketplace !== market) {
+          for (const n of missing.slice(i)) quoteAttempts.delete(market + ':' + n);
+          evidenceChecks.clear();
+          return;
+        }
         const batch = missing.slice(i, i + 6);
         const res = await app.market.verifySteamLive(batch, dataset, market);
         for (const n of batch) {
@@ -1244,6 +1249,8 @@ export function initCalculatorView(app) {
             quoteAttempts.set(market + ':' + n, now - 14 * 60 * 1000);
             continue;
           }
+          if (!res[n].steamSellOrderUsd && !res[n].lowestUsd)
+            quoteAttempts.set(market + ':' + n, now - 14 * 60 * 1000);
           liveSteamMap[market + ':' + n] = res[n];
           changed = true;
         }
@@ -1285,7 +1292,7 @@ export function initCalculatorView(app) {
 
     // ALWAYS evaluate Basket Mode alongside Single Mode so Agent can compare both head-to-head!
     const basketFilters = {
-      ...advisorFilters,
+      ...advisorFilters, verifiedSearch: Boolean(onlyVerified),
       buyCount: Number(s.splitBuyCount) || 0,
       sellCount: Number(s.splitSellCount) || 0,
       requireMulti: true,
@@ -1307,18 +1314,28 @@ export function initCalculatorView(app) {
         })?.plan : null;
     const patientOffer = alternative && alternative.cashOnlyProfitUsd > pl.cashOnlyProfitUsd + 0.01 ? alternative : null;
     const extraNames = patientOffer ? [...patientOffer.leg1Lines, ...patientOffer.leg2Lines].map(l => l.item.n) : [];
-    const checking = [...planNames, ...singleNames, ...extraNames].some(n => now - (quoteAttempts.get(s.marketplace + ':' + n) || 0) >= 15 * 60 * 1000);
-    // If listings expire while the history remains valid, request new quotes
-    // for the most useful entries and exits without displaying the draft.
-    const recheck = [];
-    if (onlyVerified && verified.length < 30 && historyPool.length &&
-        now - (app.market.lastEvidenceAttempt || 0) > 300000) {
-      app.market.lastEvidenceAttempt = now;
-      const tentative = optimizeMultiItemBasket(historyPool,basketOpts,s.capitalUsd,basketFilters)?.plan;
-      if (tentative) for (const l of [...tentative.leg1Lines,...tentative.leg2Lines])
-        if (!hasCurrentSteamAsk(l.item)) recheck.push(l.item.n);
+    // Screen the larger pool on actual sales, then check current asks for the
+    // leading routes. A draft never enters the verified recommendation list.
+    const recheck = new Set();
+    const checkKey = JSON.stringify([s.marketplace, s.capitalUsd, advisorFilters, basketFilters.buyCount, basketFilters.sellCount]);
+    if (onlyVerified && historyPool.length > verified.length &&
+        now - (evidenceChecks.get(checkKey) || 0) >= 300000) {
+      for (const [key,time] of evidenceChecks) if (now-time >= 300000) evidenceChecks.delete(key);
+      evidenceChecks.set(checkKey,now);
+      const styles = basketFilters.style === 'ALL' && basketFilters.minSpeed === 'FAST'
+        ? ['ALL','PATIENT'] : [basketFilters.style];
+      for (const style of styles) {
+        const draft = optimizeMultiItemBasket(historyPool,basketOpts,s.capitalUsd,
+          {...basketFilters,style,verifiedSearch:false,anchorLeg1Name:null})?.plan;
+        if (!draft) continue;
+        for (const {item} of [...draft.leg1Lines,...draft.leg2Lines]) {
+          if (!hasCurrentSteamAsk(item) && recheck.size < 18) recheck.add(item.n);
+        }
+      }
     }
-    const pending = hydratePlan([...(splitActive ? [...planNames, ...singleNames, ...extraNames] : [...singleNames, ...planNames]), ...recheck]);
+    const targets = [...(splitActive ? [...planNames,...singleNames,...extraNames] : [...singleNames,...planNames]),...recheck];
+    const checking = targets.some(n => now - (quoteAttempts.get(s.marketplace + ':' + n) || 0) >= 15 * 60 * 1000);
+    const pending = hydratePlan(targets);
     const basketMc = pl
       ? runMonteCarloSimulation({
         leg1Lines: pl.leg1Lines,
@@ -1376,7 +1393,9 @@ export function initCalculatorView(app) {
           ? el('p', { className: 'strategy-data-note' }, trNow
             ? `Bazı fiyatlar tahmini. Steam veri kapsamı %${evidence.coveragePct} · Çıkış satış geçmişi %${evidence.cashCoveragePct}.`
             : `Some prices are estimates. Steam coverage ${evidence.coveragePct}% · Cash sales history ${evidence.cashCoveragePct}%.`)
-          : null,
+          : el('p', {className:'strategy-data-note'}, trNow
+            ? 'Bu planın Steam veri kapsamı %100 · Çıkış satış geçmişi %100. Fiyatlar değişebilir.'
+            : 'Steam data coverage 100% · Exit sales history 100% for this plan. Prices may change.'),
         steam > 2000 ? el('p', { className: 'strategy-caution' }, trNow
           ? 'Bu plan tek seferde Steam cüzdan sınırını aşar. İşlemleri ayrı günlere yay ve her adımda fiyatları yenile.'
           : 'This plan exceeds the Steam wallet limit in one batch. Stage orders on separate days and recheck prices.') : null

@@ -946,12 +946,23 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
   // Budget slices share exactly one quote evaluation per item for this run.
   if (!opts.metricCache) opts = { ...opts, metricCache: new Map() };
   const profitSearch = filters.objective === 'stress' ? 'stress' : true;
-  const full = searchBasketAtBudget(items, opts, cap, filters, profitSearch);
-  if (cap < DIVERSIFIED_BUDGET_USD || filters.requiredLeg1Name) return full;
+  // Reuse exact partial solves within this invocation only. Carry the entire
+  // smaller winner (including its complement), not just its initial allocation.
+  const solves = filters.partialSolves || new Map();
+  const solve = (amount, rules) => {
+    if (!solves.has(amount)) solves.set(amount, searchBasketAtBudget(items, opts, amount, rules, profitSearch));
+    return solves.get(amount);
+  };
+  const full = solve(cap,filters);
+  const verifiedSearch = filters.verifiedSearch && !filters.buyCount && !filters.sellCount;
+  if (cap < (verifiedSearch ? 16 : DIVERSIFIED_BUDGET_USD) || filters.requiredLeg1Name) return full;
 
   // Compare executable allocations at smaller budgets on the same quotes.
   // Recompute metrics on the full balance so the unused cash is preserved.
-  const budgets = new Set([1000, 2000, Math.round(cap * 0.45), Math.round(cap * 0.7)]);
+  const budgets = new Set(verifiedSearch ? [] : [1000,2000]);
+  if (cap >= 120) { budgets.add(Math.round(cap*0.45)); budgets.add(Math.round(cap*0.7)); }
+  const checkpoint = verifiedSearch ? [2000,1500,900,500,300,150,100,50,15].find(amount => amount < cap) : null;
+  if (checkpoint) budgets.add(checkpoint);
   const automatic = !filters.buyCount && !filters.sellCount;
   const partialFilters = automatic ? filters : { ...filters, requireMulti: true };
   let best = full;
@@ -992,9 +1003,9 @@ export function optimizeMultiItemBasket(items, opts, capitalUsd = 200, filters =
 
   for (const budget of budgets) {
     if (budget >= cap) continue;
-    const result = automatic && budget === 2000
-      ? optimizeMultiItemBasket(items, opts, budget, partialFilters)
-      : searchBasketAtBudget(items, opts, budget, partialFilters, profitSearch);
+    const result = automatic && (verifiedSearch ? budget === checkpoint : budget === 2000)
+      ? optimizeMultiItemBasket(items, opts, budget, {...partialFilters,partialSolves:solves})
+      : solve(budget,partialFilters);
     if (!result?.plan) continue;
     cores.push(result.plan);
     compete(evaluate(result.plan), bi(
@@ -1145,7 +1156,7 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
     const bidAskOk = vel.bidAskPct === 0 || vel.bidAskPct >= (isCSFloat ? 85 : 88);
     const l2TierOk = allowedTiers.has(vel.tier) && (minSpeed === 'MODERATE' || vel.tier === 'A' || vel.tier === 'B');
     const l2NoKnife = !vel.isKnifeOrGlove || (cap >= 1500 && vel.sold7d >= 8 && qty >= 60);
-    const l2MinPrice = cap < 120 ? Math.max(0.5, cap / 40) : Math.max(tier.minL2Price * 0.7, cap / (cap >= DIVERSIFIED_BUDGET_USD ? 160 : 60), 4);
+    const l2MinPrice = filters.verifiedSearch && hasCurrentSteamAsk(item) ? 0.5 : cap < 120 ? Math.max(0.5, cap / 40) : Math.max(tier.minL2Price * 0.7, cap / (cap >= DIVERSIFIED_BUDGET_USD ? 160 : 60), 4);
     const maxL2Loss = cap >= 1500 || minSpeed === 'MODERATE' ? 21 : 15.5;
     const l2NotAnom = m.leg2LossPct >= 3.0 || (vel.tier === 'A' && vel.mktVol >= 150 && m.leg2LossPct >= 0.5);
 
@@ -1235,7 +1246,7 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
   const k1List = filters.complement ? [1,2,3].filter(k => k <= filters.openBuys) : buyCountReq > 0 ? [buyCountReq]
     : diversified || midWallet ? [1, 2, 3, 4, 5] : cap < 120 ? (strictCounts ? [1, 2] : [1]) : cap < 350 ? [1, 2] : [1, 2, 3];
   const k2List = filters.complement ? [1,2,3,4].filter(k => k <= filters.openExits) : sellCountReq > 0 ? [sellCountReq]
-    : diversified ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : midWallet && cap >= 350 ? [1, 2, 3, 4, 5, 6] : cap < 280 ? [1, 2] : [1, 2, 3, 4];
+    : diversified || (filters.verifiedSearch && cap >= 350) ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : midWallet && cap >= 350 ? [1, 2, 3, 4, 5, 6] : cap < 280 ? [1, 2] : [1, 2, 3, 4];
   const l1ByK = Object.fromEntries([...new Set([1, 2, ...k1List])].map((count) => [
     count, solveBuy(count, profitSearch && !requiredName ? (cap < 120 ? 8 : 4) : count >= 3 ? 2 : 3)
   ]));

@@ -1,5 +1,10 @@
 # Changelog
 
+## 12.9.1 - 2026-12-21
+
+- Recheck expired Steam asks for promising sales-backed routes on budget and filter changes.
+- Compare smaller allocations and up to ten exits under the verified filter.
+
 ## 12.9.0 - 2026-12-21
 
 - Restrict default advisor results to exact Steam USD records with 30-day history, a recent sale and a current listing.
