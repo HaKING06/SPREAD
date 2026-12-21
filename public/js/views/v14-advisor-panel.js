@@ -638,8 +638,9 @@ export function createV14AdvisorController(app) {
         el(
           'div',
           { className: 'v14-kpi-cell' },
-          el('span', null, tr ? 'Yatırım / Boşta Nakit' : 'Invested / Idle Cash'),
-          el('strong', null, `${money(p.entryCostUsd)} / ${money(p.idleCashUsd)}`)
+          el('span', null, tr ? 'Yatırım · Boşta' : 'Invested · Idle'),
+          el('strong', null, money(p.entryCostUsd)),
+          el('small', { className: 'txt-muted', style: { fontSize: '10.5px' } }, tr ? `Boşta: ${money(p.idleCashUsd)}` : `Idle: ${money(p.idleCashUsd)}`)
         ),
         el(
           'div',
@@ -710,7 +711,7 @@ export function createV14AdvisorController(app) {
                 document.getElementById('tradeDeskSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }
             },
-            tr ? '⚡ Bu Planı Masaya Yükle' : '⚡ Load Plan to Desk'
+            tr ? 'Masaya Yükle →' : 'Load Plan to Desk →'
           ),
           el(
             'button',
