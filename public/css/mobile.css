@@ -663,3 +663,12 @@ label {
     font-size: 11.5px;
   }
 }
+
+/* Tablet (640px-1024px): wrap header controls cleanly so Vault/Support/Guide/Theme never clip off-screen */
+@media (min-width: 640px) and (max-width: 1024px) {
+  .header-controls {
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    row-gap: 6px;
+  }
+}

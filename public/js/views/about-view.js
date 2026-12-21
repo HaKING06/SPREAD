@@ -48,8 +48,8 @@ export function initAboutView(app) {
         title: tr ? 'SPREAD V14 • 12 Strateji ve Stres Motoru' : 'SPREAD V14 • 12-Profile & Stress Engine',
         status: 'OK',
         sub: tr
-          ? `Joint Knapsack DP + Dinamik Çoklu Sepet + 5 senaryolu fiyat tahmini + 10 senaryolu dinamik çıkış stres testi. Steam 24s DB: ${app.market.steamEvidence?.dailyHistoryCount || app.market.steamEvidence?.historyCount || 0} · CSFloat Grafiği: ${app.market.steamEvidence?.csfloatHistoryCount || 0}`
-          : `Joint Knapsack DP + Dynamic Multi-Basket + 5-scenario clearing prices + 10-scenario re-optimized stress testing. Steam 24h DB: ${app.market.steamEvidence?.dailyHistoryCount || app.market.steamEvidence?.historyCount || 0} · CSFloat Graphs: ${app.market.steamEvidence?.csfloatHistoryCount || 0}`
+          ? `Joint Knapsack DP + Dinamik Çoklu Sepet + 5 senaryolu fiyat tahmini + 10 senaryolu dinamik çıkış stres testi. Steam 24s DB: ${(app.market.steamEvidence?.historyCount || 0) + (app.market.steamEvidence?.dailyHistoryCount || 0)} · CSFloat Grafiği: ${app.market.steamEvidence?.csfloatHistoryCount || 0}`
+          : `Joint Knapsack DP + Dynamic Multi-Basket + 5-scenario clearing prices + 10-scenario re-optimized stress testing. Steam 24h DB: ${(app.market.steamEvidence?.historyCount || 0) + (app.market.steamEvidence?.dailyHistoryCount || 0)} · CSFloat Graphs: ${app.market.steamEvidence?.csfloatHistoryCount || 0}`
       },
       {
         title: tr ? 'Youpin898 referans fiyatları' : 'Youpin898 reference prices',

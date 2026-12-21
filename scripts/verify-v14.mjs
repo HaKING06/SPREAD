@@ -222,6 +222,10 @@ const now = Date.now();
   const s900 = runV14StrategySuite(items, opts, 900);
   const p900 = s900.recommended;
   assert.ok(p900?.riskSuite?.scenarioList?.length === 10, 'Must evaluate all 10 named stress scenarios');
+  for (const row of p900.riskSuite.scenarioList) {
+    assert.ok(Number.isFinite(row.estimatedDays) && row.estimatedDays >= 14, `Scenario ${row.id} missing valid estimatedDays`);
+    assert.ok(Number.isFinite(row.estimatedLiquidationValueUsd) && row.estimatedLiquidationValueUsd >= 0, `Scenario ${row.id} missing valid estimatedLiquidationValueUsd`);
+  }
   const sc = p900.riskSuite.scenarios;
   assert.ok(sc.NORMAL.netPortfolioOutcomeUsd >= sc.MILD_DIP.netPortfolioOutcomeUsd - 0.5, 'NORMAL >= MILD_DIP');
   assert.ok(sc.MILD_DIP.netPortfolioOutcomeUsd >= sc.MODERATE_DIP.netPortfolioOutcomeUsd - 0.5, 'MILD_DIP >= MODERATE_DIP');

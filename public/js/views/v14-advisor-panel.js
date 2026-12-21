@@ -237,7 +237,7 @@ export function createV14AdvisorController(app) {
     const safePlan = profiles.find((p) => p.id === 'SAFE_HAVEN')?.plan || null;
 
     // 1. Freshness & Market Intelligence Telemetry Bar
-    const steamCovTotal = ev.dailyHistoryCount || ev.historyCount || 0;
+    const steamCovTotal = (ev.historyCount || 0) + (ev.dailyHistoryCount || 0);
     const cfCovTotal = ev.csfloatHistoryCount || 0;
     host.appendChild(
       el(
@@ -671,9 +671,9 @@ export function createV14AdvisorController(app) {
           el('td', null, tr ? sc.labelTr : sc.labelEn),
           el('td', { className: `ta-right num ${sc.realizedCashProfitUsd >= 0 ? 'txt-mint' : 'txt-amber'}` }, money(sc.realizedCashProfitUsd, true)),
           el('td', { className: 'ta-right num txt-gold' }, money(sc.remainingSteamWalletUsd)),
-          el('td', { className: 'ta-right num' }, money(sc.liquidationValueUsd)),
+          el('td', { className: 'ta-right num' }, money(sc.estimatedLiquidationValueUsd ?? 0)),
           el('td', { className: `ta-right num ${sc.netPortfolioOutcomeUsd >= 0 ? 'txt-mint' : 'txt-crimson'}`, style: { fontWeight: '700' } }, money(sc.netPortfolioOutcomeUsd, true)),
-          el('td', { className: 'ta-right num' }, `~${sc.estCashoutDays}${tr ? 'g' : 'd'}`),
+          el('td', { className: 'ta-right num' }, `~${sc.estimatedDays ?? p.maxDays}${tr ? 'g' : 'd'}`),
           el('td', { className: 'txt-muted', style: { fontSize: '10.5px' } }, sc.reoptimizedUnits > 0 ? `+${sc.reoptimizedUnits} ${tr ? 'oto-yedek' : 're-opt'}` : '—')
         )
       );
