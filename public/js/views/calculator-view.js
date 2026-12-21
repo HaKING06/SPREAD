@@ -50,6 +50,7 @@ export function initCalculatorView(app) {
 
   const onboardingEl = document.getElementById('onboardingGuideCard');
   const v14Advisor = createV14AdvisorController(app);
+  app.v14Advisor = v14Advisor;
   let advisorTimer = null;
   let lastAdvisorResult = null;
   let lastBasket = null;
@@ -3443,6 +3444,13 @@ export function initCalculatorView(app) {
       syncInputsFromSettings();
       renderMetricsOnly(true, true);
       app.toast(isTr() ? 'Bütçe aktif sepet maliyetine eşitlendi.' : 'Budget matched to active basket cost.');
+    }
+  });
+
+  // Redraw canvas charts cleanly whenever the collapsible charts drawer opens
+  document.getElementById('analyticsChartsDrawer')?.addEventListener('toggle', (e) => {
+    if (e.target.open) {
+      requestAnimationFrame(() => renderMetricsOnly(false, false));
     }
   });
 

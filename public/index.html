@@ -156,6 +156,7 @@
   <link rel="stylesheet" href="/css/academy.css" />
   <link rel="stylesheet" href="/css/advisor.css" />
   <link rel="stylesheet" href="/css/mobile.css" />
+  <link rel="stylesheet" href="/css/v14-clean.css" />
 </head>
 
 <body>
@@ -332,35 +333,20 @@
     <!-- ================================================================= -->
     <section id="view-calculator" class="view-panel">
 
-      <!-- Crystal-Clear Newcomer Welcome Strip + Interactive Tour -->
-      <div id="onboardingGuideCard" class="panel onboarding-card">
-        <div class="onboarding-top">
-          <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-            <span class="pill pill-gold" data-i18n="onboard.badge">HOW IT WORKS</span>
-            <p class="onboarding-pitch" data-i18n="onboard.pitch">
-              Buy discounted CS2 skins on CSFloat → sell higher on Steam → cash out via liquid skins in a 14-day profit
-              loop.
-            </p>
-          </div>
-          <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-            <button id="startInteractiveTourBtn" type="button" class="btn btn-sm btn-tour" data-i18n="onboard.tourBtn">▶
-              Interactive Tour</button>
-            <a href="/academy" class="btn btn-sm btn-ghost" data-tab="academy" data-i18n="onboard.guide"
-              style="text-decoration: none;">Guide →</a>
-            <button id="dismissOnboardingBtn" type="button" class="btn btn-sm btn-ghost" data-i18n-title="tip.dismiss" title="Dismiss">✕</button>
-          </div>
+      <!-- Compact 1-Line Welcome & Interactive Tutorial Ribbon -->
+      <div id="onboardingGuideCard" class="panel onboarding-card onboarding-slim">
+        <div class="onboarding-slim-left">
+          <span class="pill pill-gold" data-i18n="onboard.badge">HOW IT WORKS</span>
+          <p class="onboarding-pitch" data-i18n="onboard.pitch">
+            Buy discounted CS2 skins on CSFloat → sell higher on Steam → cash out via liquid skins in a 14-day profit loop.
+          </p>
         </div>
-        <div class="onboarding-bar">
-          <div class="onboarding-pills">
-            <span class="onboard-pill"><span class="onboard-num">1</span> <span data-i18n="onboard.s1">Enter your
-                budget</span></span>
-            <span class="txt-muted">→</span>
-            <span class="onboard-pill"><span class="onboard-num">2</span> <span data-i18n="onboard.s2">Apply SPREAD
-                Agent pick</span></span>
-            <span class="txt-muted">→</span>
-            <span class="onboard-pill"><span class="onboard-num">3</span> <span data-i18n="onboard.s3">Track 14-day
-                cycle</span></span>
-          </div>
+        <div class="onboarding-slim-actions">
+          <button id="startInteractiveTourBtn" type="button" class="btn btn-sm btn-tour" data-i18n="onboard.tourBtn">▶
+            Interactive Tour</button>
+          <a href="/academy" class="btn btn-sm btn-ghost" data-tab="academy" data-i18n="onboard.guide"
+            style="text-decoration: none;">Guide →</a>
+          <button id="dismissOnboardingBtn" type="button" class="btn btn-sm btn-ghost" data-i18n-title="tip.dismiss" title="Dismiss">✕</button>
         </div>
       </div>
 
@@ -445,136 +431,41 @@
         </div>
       </div>
 
-      <!-- Smart Capital Strategy Advisor -->
-      <div class="panel panel-corner advisor-panel">
-        <div class="panel-head">
-          <div>
-            <h3 class="panel-title">
-              <span data-i18n="adv.title">⚡ Smart Capital Strategy Advisor</span>
-              <span id="advisorTierBadge" class="pill pill-gold">Growth Budget</span>
-              <span id="advisorFilterStatus" class="pill pill-muted">6 strategies</span>
-            </h3>
-            <p id="advisorTierAdvice" class="advisor-advice-text" style="margin-top: 4px;"></p>
+      <!-- Clean Unified SPREAD V14 Strategy Studio -->
+      <div class="panel advisor-panel v14-clean-panel">
+        <div class="v14-panel-head">
+          <div class="v14-head-left">
+            <div class="v14-head-title-row">
+              <h3 class="v14-head-title" data-i18n="adv.title">⚡ Smart Capital Strategy Advisor</h3>
+              <span id="advisorTierBadge" class="pill pill-muted">Growth Budget</span>
+              <span id="advisorFilterStatus" class="hidden"></span>
+            </div>
+            <p id="advisorTierAdvice" class="panel-subtitle" style="margin: 0;"></p>
           </div>
-          <div style="display: flex; align-items: center; gap: 7px; flex-wrap: wrap;">
-            <button id="openFilterGuideBtn" type="button" class="btn btn-sm btn-guide-pill" data-i18n="adv.howFilters">
-              ⓘ Filter Guide
-            </button>
-            <a href="/scanner" class="btn btn-sm" data-tab="scanner" data-i18n="adv.allItems"
+          <div class="v14-head-controls">
+            <label class="v14-check-pill" data-i18n-title="adv.cleanPool.tip"
+              title="Automatically hides hard-to-sell StatTrak™, Souvenir &amp; low-demand collector capsules">
+              <input id="advisorCleanToggle" type="checkbox" checked />
+              <span data-i18n="adv.cleanPool">Hide Rare/Dead Skins</span>
+            </label>
+            <label class="v14-check-pill">
+              <input type="checkbox" id="steamEvidenceOnly" />
+              <span data-i18n="adv.steamEvidence">Require Steam sales and listings</span>
+            </label>
+            <a href="/scanner" class="btn btn-sm btn-ghost" data-tab="scanner" data-i18n="adv.allItems"
               style="text-decoration: none;">
               All 6,000+ Items →
             </a>
           </div>
         </div>
 
-        <!-- Strategy Filter Toolbar -->
-        <div class="advisor-toolbar">
-          <div class="seg-group" role="group" aria-label="Strategy Mode">
-            <button type="button" class="seg-btn is-active" data-adv-style="ALL" data-i18n="adv.style.ALL">Best
-              Mix</button>
-            <button type="button" class="seg-btn" data-adv-style="LOW_QTY" data-i18n="adv.style.LOW_QTY">Few Items
-              (≤10)</button>
-            <button type="button" class="seg-btn" data-adv-style="FAST" data-i18n="adv.style.FAST">Fastest Cash</button>
-            <button type="button" class="seg-btn" data-adv-style="CASES" data-i18n="adv.style.CASES">Cases Only</button>
-            <button type="button" class="seg-btn" data-adv-style="PATIENT" data-i18n="adv.style.PATIENT">High Profit /
-              Knives</button>
-          </div>
-
-          <div class="advisor-controls-right">
-            <label class="fee-chip" data-i18n-title="tip.maxQty" title="Maximum units to purchase in Step 1">
-              <span data-i18n="adv.maxQty">Max Items:</span>
-              <select id="advisorMaxQtySelect" class="advisor-mini-sel num">
-                <option value="0" data-i18n="adv.auto">Auto</option>
-                <option value="5">≤ 5</option>
-                <option value="10">≤ 10</option>
-                <option value="25">≤ 25</option>
-                <option value="50">≤ 50</option>
-                <option value="150">≤ 150</option>
-              </select>
-            </label>
-
-            <label class="fee-chip" data-i18n-title="tip.speed" title="How fast recommended skins sell in real trading">
-              <span data-i18n="adv.speed">Sell Speed:</span>
-              <select id="advisorSpeedSelect" class="advisor-mini-sel">
-                <option value="ULTRA" data-i18n="adv.speed.ULTRA">Sells Instantly</option>
-                <option value="FAST" selected data-i18n="adv.speed.FAST">Fast Sellers</option>
-                <option value="MODERATE" data-i18n="adv.speed.MODERATE">All (Incl. Slower)</option>
-              </select>
-            </label>
-
-            <label class="fee-chip" style="cursor: pointer;" data-i18n-title="adv.cleanPool.tip"
-              title="Automatically hides hard-to-sell StatTrak™, Souvenir &amp; low-demand collector capsules">
-              <input id="advisorCleanToggle" type="checkbox" checked style="width: auto;" />
-              <span data-i18n="adv.cleanPool">Hide Rare/Dead Skins</span>
-            </label>
-          </div>
-        </div>
-
-        <div class="steam-evidence-bar">
-          <label><input type="checkbox" id="steamEvidenceOnly" />
-            <span data-i18n="adv.steamEvidence">Require Steam sales and listings</span>
-          </label>
-          <span class="strategy-data-note" id="steamEvidenceCount" role="status"></span>
-        </div>
         <section id="v14IntelligenceStudio" class="v14-studio" aria-live="polite"></section>
-        <section id="portfolioScan" aria-live="polite"></section>
-        <!-- V11 Optional Multi-Item Split / Basket Portfolio Mode Bar -->
-        <div class="basket-control-bar">
-          <div class="basket-toggle-wrap">
-            <label class="basket-switch" data-i18n-title="split.toggle.tip"
-              title="Splits large budgets across multiple buy &amp; parallel cashout skins instead of dumping 30x of a single skin.">
-              <input id="splitModeToggle" type="checkbox" />
-              <span class="basket-switch-track"></span>
-              <span class="basket-switch-label" data-i18n="split.toggle">🔀 Multi-Item Split Mode</span>
-            </label>
-            <span class="tip-badge" tabindex="0" data-i18n-tip="split.toggle.tip"
-              data-tip="Splits large budgets across multiple buy &amp; parallel cashout skins instead of dumping 30x of a single skin — faster sells, less slippage &amp; lower 7D risk.">?</span>
-            <button id="splitModeAgentPill" type="button" class="mode-agent-pill hidden"
-              data-i18n-title="tip.modeVerdict" title="Compare single and basket plans"></button>
-          </div>
+      </div>
 
-          <div id="splitModeSelectors" class="basket-selectors hidden">
-            <label class="fee-chip">
-              <span data-i18n="split.buyLbl">Step 1 Buy Items:</span>
-              <select id="splitBuyCountSelect" class="advisor-mini-sel">
-                <option value="0" data-i18n="split.auto">Auto (Agent)</option>
-                <option value="1" data-i18n="split.item1">1 Item</option>
-                <option value="2" data-i18n="split.item2">2 Items</option>
-                <option value="3" data-i18n="split.item3">3 Items</option>
-              <option value="4" data-i18n="split.item4">4 Items</option>
-                <option value="5" data-i18n="split.item5">5 Items</option>
-            </select>
-            </label>
-            <label class="fee-chip">
-              <span data-i18n="split.sellLbl">Step 2 Sell Items:</span>
-              <select id="splitSellCountSelect" class="advisor-mini-sel">
-                <option value="0" data-i18n="split.auto">Auto (Agent)</option>
-                <option value="1" data-i18n="split.item1">1 Item</option>
-                <option value="2" data-i18n="split.item2">2 Items</option>
-                <option value="3" data-i18n="split.item3">3 Items</option>
-                <option value="4" data-i18n="split.item4">4 Items</option>
-              <option value="5" data-i18n="split.item5">5 Items</option>
-                <option value="6" data-i18n="split.item6">6 Items</option>
-                <option value="7" data-i18n="split.item7">7 Items</option>
-                <option value="8" data-i18n="split.item8">8 Items</option>
-                <option value="9" data-i18n="split.item9">9 Items</option>
-                <option value="10" data-i18n="split.item10">10 Items</option>
-            </select>
-            </label>
-          </div>
-        </div>
-
-        <div class="advisor-body">
-          <div id="basketBlueprintPanel" class="basket-blueprint hidden"></div>
-          <div id="spreadAgentCard" class="spread-agent-card hidden"></div>
-          <div id="advisorDiagnosticsHost" class="diagnostics-stack"></div>
-          <div id="advisorStrategiesGrid" class="strategies-grid"></div>
-          <div class="split-plan-box">
-            <strong style="font-size: 12px; color: var(--text-secondary);" data-i18n="adv.splitTitle">Recommended
-              Capital Allocation Plan</strong>
-            <div id="advisorSplitPlan"></div>
-          </div>
-        </div>
+      <!-- Active Trade Desk Section Header -->
+      <div id="tradeDeskSection" class="v14-section-heading">
+        <h3>🛠️ <span data-i18n="nav.calculator">Trade Desk</span></h3>
+        <p id="steamEvidenceCount" role="status"></p>
       </div>
 
       <!-- 14-Day Cycle Timeline + Reality Badge -->
@@ -787,94 +678,212 @@
         </div>
       </div>
 
-      <!-- Inline Live 4-Currency FX Converter -->
-      <div class="panel fx-bar">
-        <div class="fx-inline-group">
-          <span class="pill pill-gold" data-i18n="fx.badge">LIVE FX CONVERTER</span>
-          <select id="fxQuickFrom" class="select num" style="width: 82px; padding: 5px 8px;">
-            <option value="TRY">₺ TRY</option>
-            <option value="CNY">¥ CNY</option>
-            <option value="USD">$ USD</option>
-            <option value="EUR">€ EUR</option>
-          </select>
-          <input id="fxQuickAmount" type="number" step="0.01" min="0" value="1000" class="input num"
-            style="width: 110px; padding: 5px 9px;" />
-          <span class="txt-muted">→</span>
-          <select id="fxQuickTo" class="select num" style="width: 82px; padding: 5px 8px;">
-            <option value="USD" selected>$ USD</option>
-            <option value="TRY">₺ TRY</option>
-            <option value="CNY">¥ CNY</option>
-            <option value="EUR">€ EUR</option>
-          </select>
-          <span class="txt-muted">=</span>
-          <strong id="fxQuickOutput" class="num txt-gold" style="font-size: 14px;">$0.00</strong>
-        </div>
-        <div class="fx-inline-group">
-          <button id="fxSendToL1" type="button" class="btn btn-sm" data-i18n="fx.toL1">→ Send to Leg 1 Buy</button>
-          <button id="fxSendToL2" type="button" class="btn btn-sm" data-i18n="fx.toL2">→ Send to Leg 2 Sell</button>
-        </div>
-      </div>
-
-      <!-- Interactive Canvas Charts: 12-Cycle Curve + Volatility Heatmap -->
-      <div class="charts-grid">
-        <div class="panel">
-          <div class="panel-head">
-            <div>
-              <h3 class="panel-title" data-i18n="chart.compTitle">12-Cycle Compound Capital Curve (168 Days)</h3>
-              <p class="panel-subtitle" data-i18n="chart.compSub">Hover to compare Realistic Cash-Equivalent vs
-                Theoretical Compounding.</p>
+      <!-- Collapsible Secondary Tools: FX Converter, 12-Cycle Compound Charts & Table -->
+      <details id="analyticsChartsDrawer" class="v14-collapsible-panel">
+        <summary>
+          <span>📈 <span data-i18n="chart.compTitle">12-Cycle Compound Capital Curve (168 Days)</span> &amp; <span data-i18n="fx.badge">LIVE FX CONVERTER</span></span>
+          <span class="v14-chevron">▾</span>
+        </summary>
+        <div class="v14-collapsible-content">
+          <!-- Inline Live 4-Currency FX Converter -->
+          <div class="panel fx-bar">
+            <div class="fx-inline-group">
+              <span class="pill pill-gold" data-i18n="fx.badge">LIVE FX CONVERTER</span>
+              <select id="fxQuickFrom" class="select num" style="width: 82px; padding: 5px 8px;">
+                <option value="TRY">₺ TRY</option>
+                <option value="CNY">¥ CNY</option>
+                <option value="USD">$ USD</option>
+                <option value="EUR">€ EUR</option>
+              </select>
+              <input id="fxQuickAmount" type="number" step="0.01" min="0" value="1000" class="input num"
+                style="width: 110px; padding: 5px 9px;" />
+              <span class="txt-muted">→</span>
+              <select id="fxQuickTo" class="select num" style="width: 82px; padding: 5px 8px;">
+                <option value="USD" selected>$ USD</option>
+                <option value="TRY">₺ TRY</option>
+                <option value="CNY">¥ CNY</option>
+                <option value="EUR">€ EUR</option>
+              </select>
+              <span class="txt-muted">=</span>
+              <strong id="fxQuickOutput" class="num txt-gold" style="font-size: 14px;">$0.00</strong>
             </div>
-            <div class="chart-legend">
-              <span><i class="legend-dot" style="background: var(--gold);"></i><span data-i18n="chart.legReal">Realistic
-                  (Cash-Equiv)</span></span>
-              <span><i class="legend-dot" style="background: var(--mint);"></i><span
-                  data-i18n="chart.legTheo">Theoretical (Mⁿ)</span></span>
+            <div class="fx-inline-group">
+              <button id="fxSendToL1" type="button" class="btn btn-sm" data-i18n="fx.toL1">→ Send to Leg 1 Buy</button>
+              <button id="fxSendToL2" type="button" class="btn btn-sm" data-i18n="fx.toL2">→ Send to Leg 2 Sell</button>
             </div>
           </div>
-          <div class="canvas-stage">
-            <canvas id="compoundChartCanvas"></canvas>
-            <div id="compoundChartTooltip" class="chart-tooltip hidden"></div>
-          </div>
-        </div>
 
-        <div class="panel">
-          <div class="panel-head">
-            <div>
-              <h3 class="panel-title" data-i18n="chart.heatTitle">Price Volatility Risk Heatmap (7+7D Hold)</h3>
-              <p class="panel-subtitle" data-i18n="chart.heatSub">Net Cycle ROI if Steam (S1) or Cashout (M2) prices
-                shift during trade hold.</p>
+          <!-- Interactive Canvas Charts: 12-Cycle Curve + Volatility Heatmap -->
+          <div class="charts-grid">
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title" data-i18n="chart.compTitle">12-Cycle Compound Capital Curve (168 Days)</h3>
+                  <p class="panel-subtitle" data-i18n="chart.compSub">Hover to compare Realistic Cash-Equivalent vs
+                    Theoretical Compounding.</p>
+                </div>
+                <div class="chart-legend">
+                  <span><i class="legend-dot" style="background: var(--gold);"></i><span data-i18n="chart.legReal">Realistic
+                      (Cash-Equiv)</span></span>
+                  <span><i class="legend-dot" style="background: var(--mint);"></i><span
+                      data-i18n="chart.legTheo">Theoretical (Mⁿ)</span></span>
+                </div>
+              </div>
+              <div class="canvas-stage">
+                <canvas id="compoundChartCanvas"></canvas>
+                <div id="compoundChartTooltip" class="chart-tooltip hidden"></div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h3 class="panel-title" data-i18n="chart.heatTitle">Price Volatility Risk Heatmap (7+7D Hold)</h3>
+                  <p class="panel-subtitle" data-i18n="chart.heatSub">Net Cycle ROI if Steam (S1) or Cashout (M2) prices
+                    shift during trade hold.</p>
+                </div>
+              </div>
+              <div class="canvas-stage">
+                <canvas id="sensitivityCanvas"></canvas>
+                <div id="sensitivityTooltip" class="chart-tooltip hidden"></div>
+              </div>
             </div>
           </div>
-          <div class="canvas-stage">
-            <canvas id="sensitivityCanvas"></canvas>
-            <div id="sensitivityTooltip" class="chart-tooltip hidden"></div>
+
+          <!-- 12-Cycle Projection Table -->
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title" data-i18n="table.title">Compound Cycle Simulation Table</h3>
+                <p id="compTableDesc" class="panel-subtitle"></p>
+              </div>
+              <div class="seg-group">
+                <button type="button" class="seg-btn is-active" data-comp-mode="REALISTIC" data-i18n="table.realistic">
+                  Realistic (Integer + Cash-Equiv)
+                </button>
+                <button type="button" class="seg-btn" data-comp-mode="PROPORTIONAL" data-i18n="table.proportional">
+                  Theoretical Proportional (Mⁿ)
+                </button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead id="compTableHead"></thead>
+                <tbody id="compTableBody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
-      </div>
+      </details>
 
-      <!-- 12-Cycle Projection Table -->
-      <div class="panel">
-        <div class="panel-head">
-          <div>
-            <h3 class="panel-title" data-i18n="table.title">Compound Cycle Simulation Table</h3>
-            <p id="compTableDesc" class="panel-subtitle"></p>
-          </div>
-          <div class="seg-group">
-            <button type="button" class="seg-btn is-active" data-comp-mode="REALISTIC" data-i18n="table.realistic">
-              Realistic (Integer + Cash-Equiv)
+      <!-- Collapsible Classic / Legacy Advanced Tools (Zero clutter by default, 100% preserved!) -->
+      <details id="classicToolsDrawer" class="v14-collapsible-panel">
+        <summary>
+          <span>⚙️ <span data-i18n="adv.howFilters">Filter Guide</span> &amp; Classic Advanced Controls (Single / Basket Split)</span>
+          <span class="v14-chevron">▾</span>
+        </summary>
+        <div class="v14-collapsible-content">
+          <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">
+            <button id="openFilterGuideBtn" type="button" class="btn btn-sm btn-guide-pill" data-i18n="adv.howFilters">
+              ⓘ Filter Guide
             </button>
-            <button type="button" class="seg-btn" data-comp-mode="PROPORTIONAL" data-i18n="table.proportional">
-              Theoretical Proportional (Mⁿ)
-            </button>
+          </div>
+          <div class="advisor-toolbar">
+            <div class="seg-group" role="group" aria-label="Strategy Mode">
+              <button type="button" class="seg-btn is-active" data-adv-style="ALL" data-i18n="adv.style.ALL">Best
+                Mix</button>
+              <button type="button" class="seg-btn" data-adv-style="LOW_QTY" data-i18n="adv.style.LOW_QTY">Few Items
+                (≤10)</button>
+              <button type="button" class="seg-btn" data-adv-style="FAST" data-i18n="adv.style.FAST">Fastest Cash</button>
+              <button type="button" class="seg-btn" data-adv-style="CASES" data-i18n="adv.style.CASES">Cases Only</button>
+              <button type="button" class="seg-btn" data-adv-style="PATIENT" data-i18n="adv.style.PATIENT">High Profit /
+                Knives</button>
+            </div>
+
+            <div class="advisor-controls-right">
+              <label class="fee-chip" data-i18n-title="tip.maxQty" title="Maximum units to purchase in Step 1">
+                <span data-i18n="adv.maxQty">Max Items:</span>
+                <select id="advisorMaxQtySelect" class="advisor-mini-sel num">
+                  <option value="0" data-i18n="adv.auto">Auto</option>
+                  <option value="5">≤ 5</option>
+                  <option value="10">≤ 10</option>
+                  <option value="25">≤ 25</option>
+                  <option value="50">≤ 50</option>
+                  <option value="150">≤ 150</option>
+                </select>
+              </label>
+
+              <label class="fee-chip" data-i18n-title="tip.speed" title="How fast recommended skins sell in real trading">
+                <span data-i18n="adv.speed">Sell Speed:</span>
+                <select id="advisorSpeedSelect" class="advisor-mini-sel">
+                  <option value="ULTRA" data-i18n="adv.speed.ULTRA">Sells Instantly</option>
+                  <option value="FAST" selected data-i18n="adv.speed.FAST">Fast Sellers</option>
+                  <option value="MODERATE" data-i18n="adv.speed.MODERATE">All (Incl. Slower)</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <section id="portfolioScan" aria-live="polite"></section>
+
+          <div class="basket-control-bar">
+            <div class="basket-toggle-wrap">
+              <label class="basket-switch" data-i18n-title="split.toggle.tip"
+                title="Splits large budgets across multiple buy &amp; parallel cashout skins instead of dumping 30x of a single skin.">
+                <input id="splitModeToggle" type="checkbox" />
+                <span class="basket-switch-track"></span>
+                <span class="basket-switch-label" data-i18n="split.toggle">🔀 Multi-Item Split Mode</span>
+              </label>
+              <span class="tip-badge" tabindex="0" data-i18n-tip="split.toggle.tip"
+                data-tip="Splits large budgets across multiple buy &amp; parallel cashout skins instead of dumping 30x of a single skin — faster sells, less slippage &amp; lower 7D risk.">?</span>
+              <button id="splitModeAgentPill" type="button" class="mode-agent-pill hidden"
+                data-i18n-title="tip.modeVerdict" title="Compare single and basket plans"></button>
+            </div>
+
+            <div id="splitModeSelectors" class="basket-selectors hidden">
+              <label class="fee-chip">
+                <span data-i18n="split.buyLbl">Step 1 Buy Items:</span>
+                <select id="splitBuyCountSelect" class="advisor-mini-sel">
+                  <option value="0" data-i18n="split.auto">Auto (Agent)</option>
+                  <option value="1" data-i18n="split.item1">1 Item</option>
+                  <option value="2" data-i18n="split.item2">2 Items</option>
+                  <option value="3" data-i18n="split.item3">3 Items</option>
+                  <option value="4" data-i18n="split.item4">4 Items</option>
+                  <option value="5" data-i18n="split.item5">5 Items</option>
+                </select>
+              </label>
+              <label class="fee-chip">
+                <span data-i18n="split.sellLbl">Step 2 Sell Items:</span>
+                <select id="splitSellCountSelect" class="advisor-mini-sel">
+                  <option value="0" data-i18n="split.auto">Auto (Agent)</option>
+                  <option value="1" data-i18n="split.item1">1 Item</option>
+                  <option value="2" data-i18n="split.item2">2 Items</option>
+                  <option value="3" data-i18n="split.item3">3 Items</option>
+                  <option value="4" data-i18n="split.item4">4 Items</option>
+                  <option value="5" data-i18n="split.item5">5 Items</option>
+                  <option value="6" data-i18n="split.item6">6 Items</option>
+                  <option value="7" data-i18n="split.item7">7 Items</option>
+                  <option value="8" data-i18n="split.item8">8 Items</option>
+                  <option value="9" data-i18n="split.item9">9 Items</option>
+                  <option value="10" data-i18n="split.item10">10 Items</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="advisor-body">
+            <div id="basketBlueprintPanel" class="basket-blueprint hidden"></div>
+            <div id="spreadAgentCard" class="spread-agent-card hidden"></div>
+            <div id="advisorDiagnosticsHost" class="diagnostics-stack"></div>
+            <div id="advisorStrategiesGrid" class="strategies-grid"></div>
+            <div class="split-plan-box">
+              <strong style="font-size: 12px; color: var(--text-secondary);" data-i18n="adv.splitTitle">Recommended
+                Capital Allocation Plan</strong>
+              <div id="advisorSplitPlan"></div>
+            </div>
           </div>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead id="compTableHead"></thead>
-            <tbody id="compTableBody"></tbody>
-          </table>
-        </div>
-      </div>
+      </details>
     </section>
 
     <!-- ================================================================= -->

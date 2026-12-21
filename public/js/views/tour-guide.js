@@ -1,13 +1,11 @@
 /**
- * SPREAD (spread.haking.tr) — V6.2 Interactive Spotlight Tour Engine (EN/TR, Zero-Dependency, Strict CSP)
+ * SPREAD V14.0 — Interactive Guided Spotlight Tutorial (EN / TR, Zero-Dependency, Strict CSP)
  *
- * Upgraded Architecture:
- *  - 4-panel GPU-friendly backdrop shades (zero 9999px box-shadow lag, live clickable cutout!)
- *  - Sticky-header-aware scroll targeting + 60fps rAF lock (zero rubber-band lag while scrolling)
- *  - Smart dynamic selector fallback (works seamlessly whether Split Mode is ON or OFF)
- *  - Non-overlapping 4-side popover placement (bottom -> top -> right -> left -> clean bottom-right dock)
- *  - Showcases V6/V6.1 Multi-Item Split Mode & Full Basket Trade Desk with interactive live toggle
- *  - Clickable step dots + ArrowLeft/ArrowRight/Escape navigation (no Enter hijack on buttons)
+ * Completely rebuilt to match the calm, uncluttered SPREAD V14 workspace:
+ *  - 8 crisp, plain-language steps guiding newcomers naturally from top to bottom
+ *  - Interactive live demo buttons (e.g., previewing the 8 extra strategies & deep analytics drawer)
+ *  - 4-panel GPU-friendly spotlight cutout + non-overlapping 4-side popover placement
+ *  - Clickable step dots + ← / → / Esc keyboard navigation
  */
 
 import { STORAGE_KEYS } from '../core/config.js';
@@ -16,97 +14,88 @@ import { isTr } from '../core/i18n.js';
 
 function getTourSteps(app) {
   const tr = isTr();
-  const splitOn = Boolean(app?.settings?.splitMode);
 
   return [
     {
       id: 'budget',
       selectors: ['.capital-box'],
-      badge: tr ? 'BAŞLANGIÇ' : 'START',
-      title: tr ? '1. Bütçeni Belirle' : '1. Set Your Budget',
+      badge: tr ? 'ADIM 1' : 'STEP 1',
+      title: tr ? 'Bütçeni Gir' : 'Set Your Budget',
       body: tr
-        ? 'CSFloat veya Youpin898 hesabındaki bütçeni buraya yaz ya da hazır tutarlardan ($50–$5.000) birini seç. Tüm stratejiler ve sepet dağılımları bütçene göre anlık yeniden hesaplanır.'
-        : 'Enter your cash budget on CSFloat or Youpin898 here, or pick a preset ($50–$5,000). Every strategy and multi-item basket recalculates live to match your exact budget.'
+        ? 'CSFloat veya Youpin898 hesabındaki bütçeni yaz ya da hazır butonlardan ($15–$5.000) birini seç. Tüm stratejiler bütçene göre saniyeler içinde yeniden hesaplanır.'
+        : 'Type your CSFloat or Youpin898 cash budget here or pick a quick preset ($15–$5,000). Every strategy updates automatically to match your budget.'
     },
     {
-      id: 'filters',
-      selectors: ['.advisor-toolbar'],
-      badge: tr ? 'FİLTRELER' : 'FILTERS',
-      title: tr ? '2. Akıllı Strateji & Hız Filtreleri' : '2. Smart Strategy & Speed Filters',
+      id: 'strategies',
+      selectors: ['.v14-mode-strip', '#v14IntelligenceStudio'],
+      badge: tr ? 'ADIM 2' : 'STEP 2',
+      title: tr ? '4 Ana Mod & 8 Özel Strateji' : '4 Core Modes & 8 Specialized Strategies',
       body: tr
-        ? 'Tek tıkla "Az İşlem (≤10)", "En Hızlı Nakit", "Sadece Kasalar" veya "Yüksek Kâr / Bıçak" moduna geç. İstediğin zaman "ⓘ Filtre Rehberi"ne basarak tüm metrikleri görebilirsin.'
-        : 'Switch instantly between Few Items (≤10), Fastest Cash, Cases Only, or High Profit / Knives — or open "ⓘ Filter Guide" anytime for plain-language explanations.'
-    },
-    {
-      id: 'split',
-      selectors: ['.basket-control-bar'],
-      badge: tr ? 'YENİ • V11' : 'NEW • V11',
-      title: tr ? '3. 🔀 Sepet / Bölme Modu & Meta-Hakem' : '3. 🔀 Multi-Item Split Mode & Meta-Arbitrator',
-      body: tr
-        ? 'Yüksek bütçede tek skinin 30 adetini satmak yerine bu modu aç! SPREAD Agent V11 Tekli Mod ile Sepet Modunu kafa kafaya kıyaslar; hangisi daha hızlı ve daha kârlıysa sağdaki butonla anında önerir.'
-        : 'Instead of dumping 30x of a single skin on larger budgets, toggle Split Mode! SPREAD Agent V11 compares Single vs. Basket head-to-head and highlights the faster, higher-profit mode right next to this toggle.',
+        ? 'Önerilen (SPREAD AI), Maks. Kâr, Güvenli Liman veya Hızlı Nakit arasında tek tıkla geç. Kasa, Sabırlı veya Az İşlem gibi diğer 8 stratejiyi görmek için alttaki "+ 8 Özel Strateji" düğmesine basabilirsin.'
+        : 'Switch in one click between SPREAD AI, Max Profit, Safe Haven, or Fast Cash. Click "+ 8 Specialized Strategies" anytime for Cases, Patient, Low Friction, or Hunter modes.',
       demoAction: {
-        label: splitOn
-          ? tr ? '✓ Sepet Modu Açık (Kapat)' : '✓ Split Mode Active (Turn Off)'
-          : tr ? '🔀 Sepet Modunu Şimdi Dene' : '🔀 Try Split Mode Live',
+        label: tr ? '✨ 8 Özel Stratejiyi Aç / Kapat' : '✨ Toggle 8 Specialized Strategies',
         onClick: () => {
-          if (!app?.settings) return;
-          app.settings.splitMode = !app.settings.splitMode;
-          if (app.settings.splitMode) {
-            app.settings.splitBuyCount = 0;
-            app.settings.splitSellCount = 0;
-          }
-          app.saveSettings();
-          app.views?.calculator?.render();
+          app?.v14Advisor?.toggleExtraStrategies();
         }
       }
     },
     {
-      id: 'agent',
-      selectors: ['#basketBlueprintPanel', '#spreadAgentCard'],
-      badge: 'SPREAD AGENT V11',
-      title: tr ? '4. SPREAD Agent V11 Canlı Teklifi & Gerçek Steam Satışları' : '4. SPREAD Agent V11 Live Pick & Real Steam Sales',
+      id: 'blueprint',
+      selectors: ['.v14-blueprint-box', '#v14IntelligenceStudio'],
+      badge: tr ? 'ADIM 3' : 'STEP 3',
+      title: tr ? 'Planı Oku & Masaya Yükle' : 'Review Plan & Load to Desk',
       body: tr
-        ? 'SPREAD Agent V11 7 canlı kaynağı (gerçek Steam 7g/30g satış geçmişi, CSFloat, Buff163, Youpin898, Skinport, Market.CSGO) ve 354+ Doppler fazını tarar; hayali ilan yerine gerçekçi satış fiyatından 500 senaryolu Monte Carlo CVaR hesaplar.'
-        : 'SPREAD Agent V11 scans 7 live feeds (including real Steam 7d/30d sales history, CSFloat, Buff163, Youpin898, Skinport, Market.CSGO) plus 354+ Doppler phases, pricing Step 1 at realistic clearing value with 500-trial Monte Carlo CVaR.'
+        ? 'Solda alıp Steam’de satacağın ürünleri, sağda ise Steam’den alıp nakde döneceğin çıkış ürünlerini görürsün. Beğendiğin planı "⚡ Bu Planı Masaya Yükle" diyerek çalışma masana aktar.'
+        : 'Left column shows what to buy and sell on Steam; right column shows your cashout skins. Click "⚡ Load Plan to Desk" to send the exact basket to your Trade Desk.',
+      tallFocus: true
+    },
+    {
+      id: 'analytics',
+      selectors: ['.v14-analytics-drawer', '.v14-blueprint-box'],
+      badge: tr ? 'ADIM 4' : 'STEP 4',
+      title: tr ? 'Detaylı Analiz Çekmecesi' : 'Deep Analytics Drawer',
+      body: tr
+        ? 'Ekranı kalabalıklaştırmamak için 5 senaryolu fiyat tablosu, 10 senaryolu stres testi, çapraz pazar rotaları ve backtest verisi burada gizli tutulur. İhtiyacın olduğunda tek tıkla açıp inceleyebilirsin.'
+        : 'To keep your screen calm, 5 clearing-price scenarios, 10 dynamic stress tests, cross-market routes, and backtest metrics sit neatly inside this collapsible drawer.'
     },
     {
       id: 'desk',
       selectors: ['.legs-grid'],
-      badge: tr ? 'DÖNGÜ MASASI' : 'TRADE DESK',
-      title: tr ? '5. 1. Adım & 2. Adım Canlı Masası' : '5. Live Step 1 & Step 2 Trade Desk',
+      badge: tr ? 'ADIM 5' : 'STEP 5',
+      title: tr ? 'Aktif İşlem Masası (Canlı Düzenleme)' : 'Active Trade Desk (Live Editing)',
       body: tr
-        ? '1. adımda gerçek son Steam satışlarını, tek tıkla Gerçekçi Satış / Son Satış / En Düşük İlan / Anında Sat butonlarını görürsün. Sepet yüklediğinde eşya ekleyip çıkarınca kalan adetler otomatik yeniden dengelenir.'
-        : 'Step 1 displays actual recent Steam sales with 1-click Realistic Sell / Last Sale / Lowest Ask / Instant Buy-Order presets. In Basket Mode, adding or removing any skin automatically rebalances remaining quantities.',
+        ? 'Yüklediğin planın adet ve fiyatlarını burada canlı değiştirebilirsin. Elinde zaten bir skin varsa 1. adıma seçip "⚡ Bu Skin İçin En İyi Arbitrajı Öner" ile en kârlı çıkışı bulabilirsin.'
+        : 'Edit quantities or prices live on the Trade Desk. Already own a skin? Pick it in Step 1 and click "⚡ Best Arbitrage for This Skin" to find its optimal cashout route.',
       tallFocus: true
     },
     {
       id: 'actions',
       selectors: ['.hero-actions'],
-      badge: tr ? 'TAKİP & PAYLAŞ' : 'TRACK & SHARE',
-      title: tr ? '6. 14 Günlük Takip & Sepet Paylaşım Linki' : '6. 14-Day Cycle Tracker & Shareable Link',
+      badge: tr ? 'ADIM 6' : 'STEP 6',
+      title: tr ? '14 Günlük Takip & Link Paylaşımı' : '14-Day Cycle Tracker & Sharing',
       body: tr
-        ? '"+ Bu Döngüyü Takibe Al" ile tekli çifti veya çoklu sepeti 7+7 günlük canlı sayaç defterine kaydet. "↗ Paylaş" butonu tüm sepet eşyalarını linke kodlar; arkadaşın tıkladığında birebir aynı masa açılır.'
-        : 'Click "+ Track This Cycle" to save your single loop or full multi-item basket into the 7+7D hold tracker. "↗ Share" encodes all basket items into a direct URL so friends open your exact desk.'
+        ? 'İşleme başladığında "+ Bu Döngüyü Takibe Al" ile 7+7 günlük Valve takas kilidini canlı sayaçta takip et. "↗ Paylaş" ile tüm planını tek bir bağlantıyla arkadaşlarına gönder.'
+        : 'Click "+ Track This Cycle" to follow the 7+7-day Valve trade-hold countdown. Use "↗ Share" to copy a direct link that opens your exact desk setup.'
     },
     {
       id: 'controls',
       selectors: ['.header-controls'],
-      badge: tr ? 'ARAÇLAR' : 'TOOLS',
-      title: tr ? '7. Pazar, Kur, 20.000+ Skin Arama & Kasa' : '7. Market, Currency, 20,000+ Search & Local Vault',
+      badge: tr ? 'ADIM 7' : 'STEP 7',
+      title: tr ? 'Pazar, Para Birimi & Hızlı Arama' : 'Marketplace, Currency & Quick Search',
       body: tr
-        ? 'CSFloat / Youpin898 geçişi, para birimi ($/₺/¥/€), dil (EN/TR), 20.000+ skin & Doppler faz araması (Ctrl+K) ve SHA-256 yerel JSON yedeği her zaman üst çubuktadır.'
-        : 'Switch CSFloat / Youpin898, currency ($/₺/¥/€), language (EN/TR), 20,000+ skin & Doppler phase search (Ctrl+K), or SHA-256 local JSON backup anytime from the top bar.',
+        ? 'Üst çubuktan CSFloat / Youpin898 geçişi yap, para birimini ($/₺/¥/€) veya dili (TR/EN) değiştir, Ctrl+K ile 20.000+ skini ara ve verilerini yerel JSON kasana yedekle.'
+        : 'Switch CSFloat / Youpin898, currency ($/₺/¥/€), or language (EN/TR) from the top bar, search 20,000+ skins with Ctrl+K, and back up locally via JSON Vault.',
       isStickyHeader: true
     },
     {
       id: 'nav',
-      selectors: ['.main-nav'],
-      badge: tr ? 'SEKMELER' : 'VIEWS',
-      title: tr ? '8. Canlı Tarayıcı, Rehber & Güven' : '8. Live Scanner, Guide & Trust',
+      selectors: ['.main-nav', '.mobile-bottom-nav'],
+      badge: tr ? 'SON ADIM' : 'FINAL STEP',
+      title: tr ? 'Tarayıcı, Takip, Rehber & Güven' : 'Scanner, Tracker, Guide & Trust',
       body: tr
-        ? 'Canlı Tarayıcıda 6.000+ skini (354+ Doppler fazı dahil) filtrele, Arbitraj Rehberinde Valve’ın $0.01 komisyon laboratuvarını test et, Hakkında & Güven sekmesinde canlı 7 kaynak durumunu incele.'
-        : 'Filter 6,000+ skins (incl. 354+ Doppler phases) in Live Scanner, test Valve’s $0.01 minimum fee lab in Arbitrage Guide, and inspect live 7-feed telemetry in About & Trust.',
+        ? 'Canlı Tarayıcıda 6.000+ skini filtrele, Aktif Döngülerden işlemlerini izle, Arbitraj Rehberini oku. Bu rehber turunu istediğin zaman üstteki "?" butonundan tekrar başlatabilirsin!'
+        : 'Explore 6,000+ skins in Live Scanner, monitor holds in Cycle Tracker, or read the Arbitrage Guide. Replay this tour anytime from the "?" button in the header!',
       isStickyHeader: true
     }
   ];
@@ -116,7 +105,6 @@ function isVisibleEl(node) {
   if (!node) return false;
   if (node.classList?.contains('hidden')) return false;
   if (node.offsetParent === null) {
-    // Allow fixed/sticky elements (like header) whose offsetParent can be null in some engines
     const rect = node.getBoundingClientRect?.();
     if (!rect || (rect.width === 0 && rect.height === 0)) return false;
   }
@@ -137,7 +125,6 @@ export function initInteractiveTour(app) {
   let popoverEl = null;
   let rafId = null;
   let scrollTrackUntil = 0;
-  let currentTarget = null;
 
   function ensureDom() {
     if (rootEl) return;
@@ -147,6 +134,10 @@ export function initInteractiveTour(app) {
     shadeRight = el('div', { className: 'tour-shade' });
     ringEl = el('div', { id: 'tourSpotlight', className: 'tour-spotlight-ring' });
     popoverEl = el('div', { id: 'tourPopover', className: 'tour-popover', role: 'dialog', 'aria-modal': 'true' });
+
+    for (const sh of [shadeTop, shadeBottom, shadeLeft, shadeRight]) {
+      sh.addEventListener('click', () => stop(true));
+    }
 
     rootEl = el(
       'div',
@@ -199,16 +190,14 @@ export function initInteractiveTour(app) {
     if (!step) return;
 
     const target = resolveTarget(step);
-    currentTarget = target;
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 800;
-    const popW = Math.min(380, vw - 24);
+    const popW = Math.min(370, vw - 24);
     popoverEl.style.width = `${popW}px`;
     const popRect = popoverEl.getBoundingClientRect();
-    const popH = Math.max(185, popRect.height || 210);
+    const popH = Math.max(175, popRect.height || 200);
 
     if (!target) {
-      // Clean full-screen shade + centered dialog fallback
       applyBox(shadeTop, 0, 0, vw, vh);
       applyBox(shadeBottom, 0, 0, 0, 0);
       applyBox(shadeLeft, 0, 0, 0, 0);
@@ -220,23 +209,16 @@ export function initInteractiveTour(app) {
     }
 
     const rect = target.getBoundingClientRect();
-    const pad = 7;
+    const pad = 8;
     const headerBottom = step.isStickyHeader ? 4 : getHeaderBottom() + 4;
 
-    // Clamp spotlight cleanly inside visible viewport (never covering sticky header for body elements!)
-    const rawLeft = rect.left - pad;
-    const rawTop = rect.top - pad;
-    const rawRight = rect.right + pad;
-    const rawBottom = rect.bottom + pad;
-
-    const left = Math.max(6, Math.min(vw - 20, rawLeft));
-    const top = Math.max(headerBottom, Math.min(vh - 20, rawTop));
-    const right = Math.max(left + 16, Math.min(vw - 6, rawRight));
-    const bottom = Math.max(top + 16, Math.min(vh - 6, rawBottom));
+    const left = Math.max(6, Math.min(vw - 20, rect.left - pad));
+    const top = Math.max(headerBottom, Math.min(vh - 20, rect.top - pad));
+    const right = Math.max(left + 16, Math.min(vw - 6, rect.right + pad));
+    const bottom = Math.max(top + 16, Math.min(vh - 6, rect.bottom + pad));
     const width = right - left;
     const height = bottom - top;
 
-    // 4-panel backdrop cutout (zero 9999px box-shadow lag, live element inside hole!)
     applyBox(shadeTop, 0, 0, vw, top);
     applyBox(shadeBottom, 0, bottom, vw, Math.max(0, vh - bottom));
     applyBox(shadeLeft, 0, top, left, height);
@@ -245,7 +227,6 @@ export function initInteractiveTour(app) {
     ringEl.style.opacity = '1';
     applyBox(ringEl, left, top, width, height);
 
-    // Non-overlapping 4-side popover placement solver (bottom -> top -> right -> left -> clean bottom-right dock)
     const gap = 14;
     const spaceBelow = vh - bottom - gap;
     const spaceAbove = top - headerBottom - gap;
@@ -268,7 +249,6 @@ export function initInteractiveTour(app) {
       popLeft = left - popW - gap;
       popTop = top + Math.min(40, Math.max(0, (height - popH) / 2));
     } else {
-      // Very tall full-width section (e.g. Trade Desk on laptop screen): dock cleanly bottom-right!
       popLeft = vw - popW - 18;
       popTop = vh - popH - 18;
     }
@@ -280,7 +260,7 @@ export function initInteractiveTour(app) {
     popoverEl.style.top = `${Math.round(popTop)}px`;
   }
 
-  function startScrollLockLoop(durationMs = 560) {
+  function startScrollLockLoop(durationMs = 540) {
     scrollTrackUntil = Date.now() + durationMs;
     if (rafId) return;
     let frames = 0;
@@ -310,22 +290,17 @@ export function initInteractiveTour(app) {
     const vh = window.innerHeight || 800;
     const currentY = window.scrollY || window.pageYOffset || 0;
 
-    // Only scroll if element is clipped behind sticky header, below viewport, or leaves no room for popover
     const topClear = rect.top >= headerH + 14;
     const bottomClear = step.tallFocus ? rect.top <= headerH + 90 : rect.bottom <= vh - 190;
     if (topClear && bottomClear) return;
 
-    let desiredY;
-    if (step.tallFocus || rect.height > vh * 0.52) {
-      desiredY = currentY + rect.top - (headerH + 18);
-    } else {
-      // Place element cleanly in upper-middle band so popover always has space below
-      const targetTopOffset = Math.max(headerH + 20, Math.round((vh - rect.height - 190) / 2));
-      desiredY = currentY + rect.top - targetTopOffset;
-    }
+    const desiredY =
+      step.tallFocus || rect.height > vh * 0.52
+        ? currentY + rect.top - (headerH + 18)
+        : currentY + rect.top - Math.max(headerH + 20, Math.round((vh - rect.height - 190) / 2));
 
     window.scrollTo({ top: Math.max(0, Math.round(desiredY)), behavior: 'smooth' });
-    startScrollLockLoop(620);
+    startScrollLockLoop(600);
   }
 
   function goToStep(nextIdx) {
@@ -366,7 +341,7 @@ export function initInteractiveTour(app) {
             className: 'btn btn-sm btn-ghost',
             onClick: () => stop(true)
           },
-          tr ? 'Turu Kapat ✕' : 'Skip Tour ✕'
+          tr ? 'Kapat ✕' : 'Close ✕'
         )
       )
     );
@@ -436,13 +411,13 @@ export function initInteractiveTour(app) {
               onClick: () => {
                 if (isLast) {
                   stop(true);
-                  app.toast(tr ? 'Tur tamamlandı! Artık SPREAD masasına hazırsın.' : 'Tour complete! Ready to trade on SPREAD.');
+                  app.toast(tr ? 'Rehber tur tamamlandı! Artık SPREAD masasına hazırsın.' : 'Tour complete! Ready to trade on SPREAD.');
                 } else {
                   goToStep(stepIndex + 1);
                 }
               }
             },
-            isLast ? (tr ? '✓ Başla' : '✓ Finish') : (tr ? 'Sonraki →' : 'Next →')
+            isLast ? (tr ? '✓ Tamamla' : '✓ Done') : (tr ? 'Sonraki →' : 'Next →')
           )
         )
       )
@@ -452,11 +427,10 @@ export function initInteractiveTour(app) {
       el(
         'div',
         { className: 'tour-kbd-hint' },
-        tr ? 'İpucu: ← / → yön tuşlarıyla gezebilir, Esc ile kapatabilirsin' : 'Tip: Use ← / → arrow keys to navigate, Esc to exit'
+        tr ? '← / → tuşlarıyla gez · Esc veya dışarı tıkla kapat' : '← / → to navigate · Esc or click outside to close'
       )
     );
 
-    // Position immediately, then scroll smoothly while tracking at 60fps
     positionForCurrentStep();
     scrollTargetIntoClearView(step, target);
   }
@@ -474,7 +448,6 @@ export function initInteractiveTour(app) {
 
   function stop(completed = true) {
     active = false;
-    currentTarget = null;
     if (rafId) {
       if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
       rafId = null;
