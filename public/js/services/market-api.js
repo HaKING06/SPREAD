@@ -159,7 +159,7 @@ export class MarketService {
   async syncLive(customItems = [], forceRefresh = false) {
     const generation = ++this.syncGeneration;
     const [marketRes, fxRes] = await Promise.allSettled([
-      fetchJsonSafe(`/api/market?v=7${forceRefresh ? '&refresh=1' : ''}`, 18000),
+      fetchJsonSafe(`/api/market?v=8${forceRefresh ? '&refresh=1' : ''}`, 18000),
       this.fetchLiveFx()
     ]);
 

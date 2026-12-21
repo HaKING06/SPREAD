@@ -1,3 +1,4 @@
+import { readSkinport, historyUrl, validateVolume } from './volume.js';
 import { BRAND, PATH_TO_TAB, ROUTES } from '../public/js/core/config.js';
 import { DICT } from '../public/js/core/i18n.js';
 import { calcRealisticSteamSell, extractSteamPriceHistory } from './steam-history.js';
@@ -5,13 +6,13 @@ import { calcRealisticSteamSell, extractSteamPriceHistory } from './steam-histor
  * SPREAD (spread.haking.tr) — Cloudflare Worker + Static Assets Entry Point
  *
  * Routes:
- *   GET /api/market        -> Live CSFloat + Steam + Youpin898 + Market.CSGO volume (5m Edge cache)
+ *   GET /api/market        -> Live CSFloat + Steam + Youpin898 + Market.CSGO volume (1m Edge cache)
  *   GET /api/steam-verify  -> Live Steam Market 24h sold volume & median price for active desk items (15m cache)
  *   GET /api/fx            -> Live USD / TRY / CNY / EUR exchange rates (1h Edge cache)
  *   *                      -> Cloudflare Static Assets binding (env.ASSETS)
  */
 
-const MARKET_CACHE_TTL = 300; // 5 minutes
+const MARKET_CACHE_TTL = 60;
 const STEAM_CACHE_TTL = 900;  // 15 minutes
 const FX_CACHE_TTL = 3600;    // 1 hour
 
@@ -22,7 +23,6 @@ const UPSTREAM = {
   steam: 'https://prices.csgotrader.app/latest/steam.json',
   youpin: 'https://prices.csgotrader.app/latest/youpin898.json',
   marketCsgo: 'https://market.csgo.com/api/v2/prices/USD.json',
-  skinport: 'https://api.skinport.com/v1/sales/history?app_id=730&currency=USD',
   fx: 'https://open.er-api.com/v6/latest/USD'
 };
 
@@ -40,41 +40,15 @@ function parseSteamNumber(str) {
 const count = (value) => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : 0;
 const price = (value) => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0;
 
-// The full Skinport array exceeds 20 MB uncompressed. Decode batches of
-// complete rows, retaining only the fields needed for the matching variant.
-async function readSkinport(response) {
-  const rows = new Map();
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let pending = '';
-  const append = (chunk) => {
-    for (const row of JSON.parse(chunk)) {
-      if (!row?.market_hash_name || row.currency !== 'USD') continue;
-      const key = row.version ? row.market_hash_name + ' - ' + row.version : row.market_hash_name;
-      const v24 = row.last_24_hours?.volume;
-      const v7 = row.last_7_days?.volume;
-      const v30 = row.last_30_days?.volume;
-      if (![v24, v7, v30].every(Number.isSafeInteger) || v24 < 0 || v24 > v7 || v7 > v30) continue;
-      rows.set(key, { v24, v7, v30, vm: price(row.last_7_days.median) || price(row.last_30_days.median) });
-    }
-  };
+async function loadHistory(times) {
   try {
-    while (true) {
-      const { value, done } = await reader.read();
-      pending += decoder.decode(value, { stream: !done });
-      if (done) {
-        append(pending);
-        return rows;
-      }
-      const end = pending.lastIndexOf('},{"market_hash_name":');
-      if (end >= 0) {
-        append(pending.slice(0, end + 1) + ']');
-        pending = '[' + pending.slice(end + 2);
-      }
-      if (pending.length > 1024 * 1024) throw new Error('Unexpected sales history format');
-    }
-  } finally {
-    reader.releaseLock();
+    const payload = await fetchJsonWithTimeout(
+      'https://raw.githubusercontent.com/HaKING06/SPREAD/market-volume/volume.json', 5500);
+    const rows = validateVolume(payload);
+    times.skinport = new Date(payload.observed).toISOString();
+    return rows;
+  } catch {
+    return fetchJsonWithTimeout(historyUrl, 9500, 'skinport', times);
   }
 }
 
@@ -94,7 +68,7 @@ async function fetchJsonWithTimeout(url, timeoutMs = 12000, source = null, sourc
     const now = Date.now();
     const modified = Date.parse(res.headers.get('last-modified'));
     const observed = Math.min(now, modified || now - count(res.headers.get('age')) * 1000);
-    const maxHours = source === 'csfloatLive' ? 1 : source === 'skinport' ? 24 : 36;
+    const maxHours = source === 'csfloatLive' ? 1 : source === 'skinport' ? 6 : 36;
     if (now - observed > maxHours * 3600000) throw new Error('Stale feed');
     const result = source === 'skinport' ? await readSkinport(res) : await res.json();
     sourceTimes[source] = new Date(observed).toISOString();
@@ -136,7 +110,7 @@ async function handleApiMarket(request, env, ctx) {
   const url = new URL(request.url);
   const forceRefresh = url.searchParams.get('refresh') === '1';
   const cache = ctx.cache || caches.default;
-  const cacheKey = new Request(url.origin + '/api/market?v=7', { method: 'GET' });
+  const cacheKey = new Request(url.origin + '/api/market?v=8', { method: 'GET' });
 
   if (!forceRefresh) {
     try {
@@ -153,20 +127,18 @@ async function handleApiMarket(request, env, ctx) {
 
   try {
     const catalogReq = new Request(url.origin + '/data/catalog.json');
-    const snapReq = new Request(url.origin + '/data/market-snapshot.json');
 
     const sourceTimes = {};
     const fetchFeed = (name, source = name) => fetchJsonWithTimeout(UPSTREAM[name], 12000, source, sourceTimes);
-    const [catalogRes, snapRes, cfLiveRes, cfOrdRes, buffRes, steamRes, ypRes, mcsRes, spRes] = await Promise.allSettled([
+    const [catalogRes, cfLiveRes, cfOrdRes, buffRes, steamRes, ypRes, mcsRes, spRes] = await Promise.allSettled([
       env.ASSETS.fetch(catalogReq),
-      env.ASSETS.fetch(snapReq),
       fetchFeed('csfloatLive'),
       fetchFeed('csfloatOrders'),
       fetchFeed('buff163'),
       fetchFeed('steam'),
       fetchFeed('youpin'),
       fetchFeed('marketCsgo', 'marketVol'),
-      fetchFeed('skinport')
+      loadHistory(sourceTimes)
     ]);
 
     if (catalogRes.status !== 'fulfilled' || !catalogRes.value.ok) {
@@ -175,9 +147,6 @@ async function handleApiMarket(request, env, ctx) {
 
     const catalog = await catalogRes.value.json();
     const skinport = spRes.status === 'fulfilled' ? spRes.value : new Map();
-    const baseSnap = !skinport.size && snapRes.status === 'fulfilled' && snapRes.value.ok
-      ? await snapRes.value.json().catch(() => ({})) : {};
-    if (baseSnap.updatedAt) sourceTimes.snapshot = baseSnap.updatedAt;
     const cfLiveArr = cfLiveRes.status === 'fulfilled' && Array.isArray(cfLiveRes.value) ? cfLiveRes.value : [];
     const cfOrdObj = cfOrdRes.status === 'fulfilled' && cfOrdRes.value ? cfOrdRes.value : {};
     const buffObj = buffRes.status === 'fulfilled' && buffRes.value ? buffRes.value : {};
@@ -214,7 +183,7 @@ async function handleApiMarket(request, env, ctx) {
       const key = item.n;
       const baseMhn = item.mhn || item.n;
       const ph = item.ph || '';
-      const volume = skinport.get(key) || baseSnap.prices?.[key];
+      const volume = skinport.get(key);
       const st = steamObj[baseMhn];
       const st24 = price(st?.last_24h);
       const st7 = price(st?.last_7d);
@@ -254,7 +223,7 @@ async function handleApiMarket(request, env, ctx) {
           steamWindowDays: st24 ? 1 : st7 ? 7 : 30,
           cfQuoteSource: cfQty ? 'csfloat' : cfPrice ? 'reference' : 'none',
           ypQuoteSource: ypPrice ? 'reference' : 'none',
-          volumeSource: volume ? (skinport.has(key) ? 'skinport' : 'snapshot') : 'none',
+          volumeSource: volume ? 'skinport' : 'none',
           cf: cfPrice > 0 ? round2(cfPrice) : 0,
           cfo: cfBuyOrder > 0 ? round2(cfBuyOrder) : 0,
           q: cfQty,

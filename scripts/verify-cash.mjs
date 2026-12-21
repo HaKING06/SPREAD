@@ -87,3 +87,18 @@ for (const budget of [50, 200, 800, 2000, 5000]) {
   }
 }
 console.log('Cash settlement, sparse graphs, volume, stale feeds, desk, sharing and scenario selection passed.');
+
+import { validateVolume } from '../src/volume.js';
+const observed = Date.now();
+const rows = Object.fromEntries(Array.from({length:5000}, (_,i) => [i,{v24:1,v7:3,v30:12}]));
+rows.bad = {v24:99,v7:0,v30:12};
+assert.equal(validateVolume({observed,rows}).size,5000);
+assert.throws(() => validateVolume({observed,rows}, observed+21600001), /Stale/);
+assert.throws(() => validateVolume({observed,rows:{}}), /Incomplete/);
+for (const budget of [15, 50, 100, 500, 1500, 5000]) {
+  const route = optimizeMultiItemBasket(items, opts, budget, filters)?.plan;
+  if (!route) continue;
+  assert.ok(route.entryCostUsd <= budget + 1e-8 && route.cashOnlyProfitUsd > 0);
+  assert.ok(route.k1 <= 5 && route.k2 <= 10);
+  assert.ok(route.totalSteamUsedUsd <= route.totalNetSteamUsd + 1e-8);
+}

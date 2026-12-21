@@ -2108,7 +2108,7 @@ export function initCalculatorView(app) {
       if (app.market.sourceMode === 'snapshot' && !splitActive) currentHost.prepend(el('p', { className: 'strategy-caution' },
         trNow ? 'Canlı fiyatlar alınamadı. Kayıtlı veriler kullanılıyor.' : 'Live prices unavailable. Using saved data.'));
       if (app.market.sourceMode !== 'snapshot' && !app.market.feeds?.skinport) currentHost.prepend(el('p', { className: 'strategy-caution' },
-        trNow ? 'Güncel genel hacim alınamadı. Bazı adetler kayıtlı hacme dayanıyor.' : 'Current volume unavailable. Some quantities use saved volume.'));
+        trNow ? 'Güncel genel hacim alınamadı. Eksik hacimler hesaba katılmadı.' : 'Current volume unavailable. Missing volume excluded.'));
     }
 
     // Up to 6 Smart Strategy Cards

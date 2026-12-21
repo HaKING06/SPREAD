@@ -939,6 +939,30 @@ class SpreadApp {
         this.renderAll();
       });
 
+    // Refresh visible, idle sessions without interrupting edits or a manual sync.
+    let refreshing = false;
+    const refreshIfDue = async () => {
+      const editing = () => document.activeElement?.matches?.('input, textarea, select, [contenteditable=true]');
+      if (document.hidden || editing() || refreshing || this.market.initialSyncPending ||
+          document.getElementById('syncLiveBtn')?.disabled ||
+          Date.now() - Date.parse(this.market.updatedAt) < 120000) return;
+      refreshing = true;
+      try {
+        const result = await this.market.syncLive(this.customItems);
+        if (result.marketUpdated) {
+          this.items = result.items;
+          this.rebuildItemIndex();
+        }
+        if (!editing() && !document.hidden) this.renderAll();
+      } catch (err) {
+        console.warn('[SPREAD] Market refresh failed', err.message);
+      } finally {
+        refreshing = false;
+      }
+    };
+    setInterval(refreshIfDue, 60000);
+    document.addEventListener('visibilitychange', refreshIfDue);
+
     // 3. Non-destructive 1-second countdown ticker for Tracker view
     setInterval(() => {
       this.views.tracker?.tickCountdowns();

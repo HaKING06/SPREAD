@@ -37,3 +37,17 @@ export async function readSkinport(response) {
     reader.releaseLock();
   }
 }
+
+export function validateVolume(payload, now = Date.now()) {
+  const { observed, rows } = payload;
+  if (!Number.isSafeInteger(observed) || observed > now + 120000 || now - observed > 6 * 3600000)
+    throw new Error('Stale feed');
+  const valid = new Map();
+  for (const [name, row] of Object.entries(rows)) {
+    const { v24, v7, v30, vm } = row;
+    if ([v24, v7, v30].every(Number.isSafeInteger) && v24 >= 0 && v24 <= v7 && v7 <= v30)
+      valid.set(name, { v24, v7, v30, vm: price(vm) });
+  }
+  if (valid.size < 5000) throw new Error('Incomplete history');
+  return valid;
+}

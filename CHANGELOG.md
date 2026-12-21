@@ -1,5 +1,10 @@
 # Changelog
 
+## 12.6.0 - 2026-12-21
+
+- Refresh Skinport turnover on a separate schedule, validate its age and omit missing volumes in live calculations.
+- Expand cash-profit searches for small balances and complementary allocations for large budgets.
+
 ## 12.5.0 - 2026-12-21
 
 - Compare estimated cash profit after fees and slippage, excluding residual Steam balances. Preserve single-plan quantity caps across the desk and shared links.
