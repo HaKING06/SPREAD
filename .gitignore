@@ -19,3 +19,6 @@ Thumbs.db
 .env.*
 !.env.example
 .dev.vars.*
+
+/steam.json
+/steam-retry.txt

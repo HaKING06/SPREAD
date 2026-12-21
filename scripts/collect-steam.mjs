@@ -3,6 +3,8 @@ import {steamBuckets,steamRecord} from '../src/steam-history.js';
 import {optimizeMultiItemBasket} from '../public/js/core/basket-optimizer.js';
 import {analyzeCapitalStrategies} from '../public/js/core/math-engine.js';
 
+if (fs.existsSync('steam-retry.txt') && Number(fs.readFileSync('steam-retry.txt','utf8')) > Date.now())
+  throw new Error('Steam cooldown active');
 const fetchJson = async url => {
   const response = await fetch(url,{signal:AbortSignal.timeout(20000)});
   if (!response.ok) throw new Error('Feed HTTP '+response.status);
@@ -33,11 +35,16 @@ let requests=0,updated=0;
 const priority=[...new Set([...audit,...queue,...names])];
 for (const name of priority) {
   if (visited.has(name) || Date.now()-(rows[name]?.observed||0)<480000) continue;
-  if (++requests>36) break;
+  if (requests>=36) break;
+  requests++;
   try {
     const r=await fetch('https://steamcommunity.com/market/listings/730/'+encodeURIComponent(name),
       {signal:AbortSignal.timeout(12000),headers:{'Accept-Language':'en-US,en;q=0.9'}});
-    if ([403,429].includes(r.status)) { console.warn('Steam HTTP',r.status); break; }
+    if ([403,429].includes(r.status)) {
+      const seconds=Number(r.headers.get('retry-after')) || 1800;
+      fs.writeFileSync('steam-retry.txt',String(Date.now()+Math.max(1800,seconds)*1000));
+      console.warn('Steam HTTP',r.status); break;
+    }
     if (!r.ok) continue;
     const html=await r.text();
     const observed=Date.now() - Number(r.headers.get('age')||0)*1000;

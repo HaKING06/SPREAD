@@ -2330,3 +2330,11 @@
 .agent-plan-option.patient-offer { margin-top: 10px; border-left: 3px solid var(--amber, #d49a16); }
 .patient-offer .strategy-data-note { margin: 0; }
 .patient-offer .btn { min-height: 42px; white-space: normal; }
+
+.steam-evidence-bar { display:flex; flex-wrap:wrap; align-items:center; gap:4px 18px; padding:6px 16px; }
+.steam-evidence-bar label { display:flex; gap:9px; align-items:center; min-height:44px; font-size:13px; cursor:pointer; }
+.steam-evidence-bar input { width:18px; height:18px; flex-shrink:0; }
+.steam-evidence-bar input:focus-visible { outline:2px solid currentColor; outline-offset:3px; }
+.steam-evidence-bar .strategy-data-note { flex:1 1 260px; margin:0; }
+.steam-line-evidence { display:grid; gap:6px; overflow-wrap:anywhere; }
+.steam-line-evidence > div { display:grid; gap:4px; padding:8px; border-bottom:1px solid var(--line, #80808044); }

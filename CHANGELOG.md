@@ -1,5 +1,11 @@
 # Changelog
 
+## 12.9.0 - 2026-12-21
+
+- Restrict default advisor results to exact Steam USD records with 30-day history, a recent sale and a current listing.
+- Match listing buckets by wear, cap exit units at the best visible price and show per-product evidence in the risk panel.
+- Publish time-stamped histories from the independent desktop collector.
+
 ## 12.8.0 - 2026-12-21
 
 - Use grouped integer lots to search medium budgets across up to five entry and six exit products.

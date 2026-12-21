@@ -133,3 +133,27 @@ for (const filter of [{}, {style:'PATIENT'}, {buyCount:2,sellCount:2,style:'PATI
   assert.ok(lines.every(l => l.qty > 0 && Number.isInteger(l.qty) && l.qty <= l.saleCapacity.qty));
   assert.equal(Math.round((p.exitProceedsUsd - p.entryCostUsd)*100),Math.round(p.cashOnlyProfitUsd*100));
 }
+
+import { steamFields, steamRecord, steamBuckets } from '../src/steam-history.js';
+const fixture = JSON.stringify({eCurrency:1,other:true})+JSON.stringify({success:true,appid:730,buckets:[
+  {bucket_id:'Test FT',min_price:'951',strPrice:'$9.51'},
+  {bucket_id:'Test FN',min_price:'2500',strPrice:'$25.00'}
+]});
+const steamQueryFixture=(type,name,data)=>JSON.stringify({state:{data},queryKey:['market',type,730,name]});
+const pageFixture=JSON.stringify(JSON.parse(fixture.slice(0,fixture.indexOf('}{')+1)))+
+  JSON.stringify(fixture.slice(fixture.indexOf('}{')+1))+
+  steamQueryFixture('pricehistory','Test FT',{ecurrency:1,prices:[
+    {time:Math.floor(stamp/1000)-60,price_median:9,purchases:3},
+    {time:Math.floor(stamp/1000)-31*86400,price_median:25,purchases:45}]})+
+  steamQueryFixture('orderbook','Test FN',{eCurrency:1,amtMinSellOrder:2500,rgCompactSellOrders:[2500,2,2700,6]});
+const htmlFixture=JSON.stringify(fixture.slice(0,fixture.indexOf('}{')+1))+pageFixture;
+assert.equal(steamBuckets(htmlFixture).size,2);
+const record=steamRecord(htmlFixture,'Test FT',stamp);
+assert.equal(record.history.sold30d,3);
+assert.equal(record.ask,9.51);
+assert.equal(record.levels.length,0);
+assert.equal(steamFields(record,stamp).stSellCnt,1);
+assert.equal(steamFields(record,stamp+900001).stSellOrd,undefined);
+assert.equal(steamFields(record,stamp+21600001).stHist,undefined);
+assert.equal(steamRecord(htmlFixture,'Test FN',stamp).levels[0][1],2);
+assert.equal(steamRecord(htmlFixture,'Test MW',stamp),null);

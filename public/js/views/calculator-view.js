@@ -1,4 +1,4 @@
-import { getSaleCapacity } from '../core/sale-capacity.js';
+import { getSaleCapacity, hasCurrentSteamHistory } from '../core/sale-capacity.js';
 import { hasCurrentSteamAsk } from '../core/execution-stress.js';
 import { marketLink, marketMark, STEAM_MARKET } from './market-link.js';
 import { renderStrategyItem } from './strategy-item.js';
@@ -1172,8 +1172,17 @@ export function initCalculatorView(app) {
       return;
     }
 
+    const onlyVerified = document.getElementById('steamEvidenceOnly')?.checked;
+    const verified = app.items.filter(i => i.stHistoryScope === 'exact-usd' && hasCurrentSteamHistory(i)
+      && i.st30 > 0 && i.st7 > 0 && hasCurrentSteamAsk(i) && i.stSales?.some(sale =>
+        sale.p > 0 && sale.t * 1000 >= Date.now() - 604800000 && sale.t * 1000 <= Date.now()));
+    const pool = onlyVerified ? verified : app.items;
+    const coverageEl = document.getElementById('steamEvidenceCount');
+    if (coverageEl) coverageEl.textContent = isTr()
+      ? `${verified.length} / ${app.items.length} ürün · 30 günlük geçmiş, son 7 günde satış ve 15 dakikadan yeni ilan`
+      : `${verified.length} / ${app.items.length} items · 30-day history, sale within 7 days, listing under 15 min old`;
     const advisor = analyzeCapitalStrategies(
-      app.items,
+      pool,
       {
         marketplace: s.marketplace,
         buyFeePct: s.buyFeePct,
@@ -1283,7 +1292,7 @@ export function initCalculatorView(app) {
     };
     const basketOpts = { ...evalOpts, metricCache: new Map() };
     const basketRes = app.items.length
-      ? optimizeMultiItemBasket(app.items, basketOpts, s.capitalUsd, basketFilters) : null;
+      ? optimizeMultiItemBasket(pool, basketOpts, s.capitalUsd, basketFilters) : null;
 
     const pl = basketRes?.plan || null;
     lastBasket = pl;
@@ -1292,7 +1301,7 @@ export function initCalculatorView(app) {
     // Compare a longer horizon on the same quotes, without changing the active speed filter.
     const alternative = splitActive && pl && s.capitalUsd < 1500 && advisorFilters.style === 'ALL'
       && advisorFilters.minSpeed === 'FAST'
-      ? optimizeMultiItemBasket(app.items, basketOpts, s.capitalUsd, {
+      ? optimizeMultiItemBasket(pool, basketOpts, s.capitalUsd, {
           ...basketFilters, style: 'PATIENT', minSpeed: 'MODERATE', anchorLeg1Name: null
         })?.plan : null;
     const patientOffer = alternative && alternative.cashOnlyProfitUsd > pl.cashOnlyProfitUsd + 0.01 ? alternative : null;
@@ -1363,6 +1372,19 @@ export function initCalculatorView(app) {
       );
     };
 
+    const steamProof = items => el('div',{className:'steam-line-evidence'},
+      el('strong',null,trNow ? 'Steam · Son 30 gün' : 'Steam · Last 30 days'),
+      ...items.map(i => {
+        const data = i.stHistoryScope === 'exact-usd' && hasCurrentSteamHistory(i);
+        const ask = hasCurrentSteamAsk(i) ? money(i.stSellOrd) : '—';
+        const age = hasCurrentSteamAsk(i) ? Math.floor((Date.now()-i.stAskVerifiedAt)/60000) : null;
+        const sale = data && i.stLast ? money(i.stLast) : '—';
+        const median = data && i.stMedian30 ? money(i.stMedian30) : '—';
+        return el('div',null,el('strong',null,i.n),
+          el('span',{className:'strategy-data-note'},trNow
+            ? `30 gün: ${data ? i.st30 : '—'} satış · Medyan ${median} · Son satış dilimi ${sale} · İlan ${ask}${age == null ? '' : ' ('+age+' dk)'}`
+            : `30 days: ${data ? i.st30 : '—'} sales · Median ${median} · Last interval ${sale} · Ask ${ask}${age == null ? '' : ' ('+age+' min)'}`));
+      }));
     const renderReturnBreakdown = (cost, steam, wallet, proceeds) => {
       const stats = advisor.searchStats;
       const pct = (a,b) => b > 0 ? ((a / b - 1) * 100).toLocaleString(trNow ? 'tr-TR' : 'en-US', {maximumFractionDigits:2}) + '%' : '—';
@@ -1616,15 +1638,15 @@ export function initCalculatorView(app) {
               style: ['FAST', 'PATIENT'].includes(basketFilters.style) ? 'ALL' : basketFilters.style,
               minSpeed: 'MODERATE'
             };
-            const scenarios = compareBasketScenarios(app.items, evalOpts, s.capitalUsd, basketFilters);
+            const scenarios = compareBasketScenarios(pool, evalOpts, s.capitalUsd, basketFilters);
             const defensive = scenarios.defensive?.plan;
             const leader = scenarios.meanLeader;
-            const patient = optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, patientFilters)?.plan;
-            const cases = optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, {
+            const patient = optimizeMultiItemBasket(pool, evalOpts, s.capitalUsd, patientFilters)?.plan;
+            const cases = optimizeMultiItemBasket(pool, evalOpts, s.capitalUsd, {
               ...comparisonFilters, style: 'CASES'
             })?.plan;
-            const standardSplit = optimizeParallelBaskets(app.items, evalOpts, s.capitalUsd, comparisonFilters);
-            const patientSplit = optimizeParallelBaskets(app.items, evalOpts, s.capitalUsd, {
+            const standardSplit = optimizeParallelBaskets(pool, evalOpts, s.capitalUsd, comparisonFilters);
+            const patientSplit = optimizeParallelBaskets(pool, evalOpts, s.capitalUsd, {
               ...patientFilters, directSplit: true
             });
             const parallel = patientSplit && (!standardSplit || patientSplit.cashProfitUsd > standardSplit.cashProfitUsd)
@@ -1765,6 +1787,7 @@ export function initCalculatorView(app) {
         basketHost.appendChild(el('details', { className: 'agent-risk-details' },
           el('summary', null, trNow ? 'Risk ve fiyat verisi' : 'Risk and price data'),
           renderReturnBreakdown(pl.entryCostUsd, pl.totalNetSteamUsd, pl.leftoverSteamUsd, pl.exitProceedsUsd),
+          steamProof([...pl.leg1Lines,...pl.leg2Lines].map(l=>l.item)),
           renderExecutionSummary(pl.execution),
           renderMonteCarloStrip(basketMc, money, trNow),
           renderVerifyQuotes([...pl.leg1Lines, ...pl.leg2Lines].map(({ item }) => item))
@@ -1971,8 +1994,8 @@ export function initCalculatorView(app) {
                   'span',
                   { className: 'txt-muted num', style: { fontSize: '11px' } },
                   trNow
-                    ? `${app.items.length.toLocaleString('tr-TR')} skin tarandı`
-                    : `${app.items.length.toLocaleString('en-US')} skins scanned`
+                    ? `${pool.length.toLocaleString('tr-TR')} skin tarandı`
+                    : `${pool.length.toLocaleString('en-US')} skins scanned`
                 )
               ),
               el(
@@ -2007,6 +2030,7 @@ export function initCalculatorView(app) {
         agentHost.appendChild(el('details', { className: 'agent-risk-details' },
           el('summary', null, trNow ? 'Risk ve fiyat verisi' : 'Risk and price data'),
           renderReturnBreakdown(ap.c1.entryCostUsd, ap.c1.steamAfterLeg1, ap.c1.steamWallet, ap.c1.exitProceedsUsd),
+          steamProof([ap.leg1.item,ap.leg2.item]),
           renderExecutionSummary(ap.execution),
           renderMonteCarloStrip(singleMc, money, trNow),
           renderVerifyQuotes([ap.leg1.item, ap.leg2.item])
@@ -2198,7 +2222,7 @@ export function initCalculatorView(app) {
             requiredLeg1Name: p.leg1.item.n,
             totalBuyQtyLimit: st.id === 'LOW_QTY_STRIKE' ? 10 : undefined
           };
-          const initial = optimizeMultiItemBasket(app.items, basketOpts, s.capitalUsd, filters)?.plan;
+          const initial = optimizeMultiItemBasket(pool, basketOpts, s.capitalUsd, filters)?.plan;
           const detail = el('div', { className: 'strategy-basket-detail', 'aria-live': 'polite' });
           const apply = el('button', { type: 'button', className: 'btn btn-sm btn-primary' }, t('adv.apply'));
           let selected = initial;
@@ -2208,7 +2232,7 @@ export function initCalculatorView(app) {
             className: 'btn btn-sm',
             onClick: () => {
               if (alternative === undefined) {
-                alternative = optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, {
+                alternative = optimizeMultiItemBasket(pool, evalOpts, s.capitalUsd, {
                   ...filters,
                   excludedExitNames: initial.leg2Lines.map((line) => line.item.n)
                 })?.plan || null;
@@ -3160,6 +3184,7 @@ export function initCalculatorView(app) {
     renderAdvisorSection();
   });
 
+  document.getElementById('steamEvidenceOnly')?.addEventListener('change', renderAdvisorSection);
   document.getElementById('advisorCleanToggle')?.addEventListener('change', (e) => {
     advisorFilters.cleanOnly = e.target.checked;
     renderAdvisorSection();

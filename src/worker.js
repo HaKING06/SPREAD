@@ -1,7 +1,7 @@
 import { readSkinport, historyUrl, validateVolume } from './volume.js';
 import { BRAND, PATH_TO_TAB, ROUTES } from '../public/js/core/config.js';
 import { DICT } from '../public/js/core/i18n.js';
-import { calcRealisticSteamSell, extractSteamPriceHistory } from './steam-history.js';
+import { calcRealisticSteamSell, steamRecord, steamFields } from './steam-history.js';
 /**
  * SPREAD (spread.haking.tr) — Cloudflare Worker + Static Assets Entry Point
  *
@@ -106,11 +106,18 @@ function expandSearchTokens(normQ) {
   return out;
 }
 
+async function readSteamFeed() {
+  try {
+    const data = await fetchJsonWithTimeout('https://raw.githubusercontent.com/HaKING06/SPREAD/steam-data/steam.json',4500);
+    return data && typeof data === 'object' ? data : {};
+  } catch { return {}; }
+}
+
 async function handleApiMarket(request, env, ctx) {
   const url = new URL(request.url);
   const forceRefresh = url.searchParams.get('refresh') === '1';
   const cache = ctx.cache || caches.default;
-  const cacheKey = new Request(url.origin + '/api/market?v=8', { method: 'GET' });
+  const cacheKey = new Request(url.origin + '/api/market?v=9', { method: 'GET' });
 
   if (!forceRefresh) {
     try {
@@ -130,7 +137,7 @@ async function handleApiMarket(request, env, ctx) {
 
     const sourceTimes = {};
     const fetchFeed = (name, source = name) => fetchJsonWithTimeout(UPSTREAM[name], 12000, source, sourceTimes);
-    const [catalogRes, cfLiveRes, cfOrdRes, buffRes, steamRes, ypRes, mcsRes, spRes] = await Promise.allSettled([
+    const [catalogRes, cfLiveRes, cfOrdRes, buffRes, steamRes, ypRes, mcsRes, spRes, historyRes] = await Promise.allSettled([
       env.ASSETS.fetch(catalogReq),
       fetchFeed('csfloatLive'),
       fetchFeed('csfloatOrders'),
@@ -138,7 +145,7 @@ async function handleApiMarket(request, env, ctx) {
       fetchFeed('steam'),
       fetchFeed('youpin'),
       fetchFeed('marketCsgo', 'marketVol'),
-      loadHistory(sourceTimes)
+      loadHistory(sourceTimes), readSteamFeed()
     ]);
 
     if (catalogRes.status !== 'fulfilled' || !catalogRes.value.ok) {
@@ -171,6 +178,8 @@ async function handleApiMarket(request, env, ctx) {
       }
     }
 
+    const histories = historyRes.value || {};
+    let historyCount = 0, askCount = 0;
     const prices = {};
     let liveCount = 0;
     let steamCount = 0;
@@ -215,7 +224,11 @@ async function handleApiMarket(request, env, ctx) {
         if (cfBuyOrder) cfOrderCount++;
         if (bPrice) buffCount++;
         if (skinport.has(key)) volumeCount++;
+        const verified = ph ? {} : steamFields(histories[key]);
+        if (verified.stHist) historyCount++;
+        if (verified.stAskVerifiedAt) askCount++;
         prices[key] = {
+          ...verified,
           s: round2(effSteamUsd),
           s7: round2(st7 || effSteamUsd),
           s30: round2(st30 || effSteamUsd),
@@ -243,6 +256,7 @@ async function handleApiMarket(request, env, ctx) {
     const payload = {
       ok: true,
       mode: 'live-edge',
+      steamEvidence: { historyCount, askCount },
       updatedAt: new Date().toISOString(),
       sourceTimes,
       ...(!volumeCount && { volumeStatus: spRes.status === 'fulfilled' ? 'empty'
@@ -376,7 +390,7 @@ function parseSteamSummaryCount(htmlStr) {
     const mkt = (url.searchParams.get('mkt') || 'CSFLOAT').toUpperCase() === 'YOUPIN' ? 'YOUPIN' : 'CSFLOAT';
     const cache = ctx.cache || caches.default;
     const cacheSig = rawNames.map((n) => `${n}:${nidMap.get(n) || 0}`).join(';;');
-      const cacheKey = new Request(url.origin + `/api/steam-verify?v=10&mkt=${mkt}&k=` + encodeURIComponent(cacheSig), {
+      const cacheKey = new Request(url.origin + `/api/steam-verify?v=11&mkt=${mkt}&k=` + encodeURIComponent(cacheSig), {
         method: 'GET'
       });
 
@@ -387,6 +401,7 @@ function parseSteamSummaryCount(htmlStr) {
         // Ignore
       }
 
+    const saved = readSteamFeed();
     const results = {};
       await Promise.allSettled(
         rawNames.map(async (name) => {
@@ -447,15 +462,30 @@ function parseSteamSummaryCount(htmlStr) {
             if (bo > 0) entry.steamBuyOrderUsd = round2(bo / 100);
             if (so > 0) entry.steamSellOrderUsd = round2(so / 100);
             entry.steamBuyCount = parseSteamSummaryCount(h.buy_order_summary);
-            entry.steamSellCount = parseSteamSummaryCount(h.sell_order_summary);
+            entry.steamSellCount = so > 0 ? 1 : 0;
+            if (so > 0 && Math.round(Number(h.sell_order_graph?.[0]?.[0])*100) === so)
+              entry.steamSellCount = Math.max(1, count(h.sell_order_graph[0][1]));
             entry.live = true;
           }
-          if (salesRes?.status === 'fulfilled' && typeof salesRes.value === 'string') {
-            const parsedHist = baseQueryName === name ? extractSteamPriceHistory(salesRes.value, name) : null;
+          if (baseQueryName === name) {
+            const page = salesRes.status === 'fulfilled' ? steamRecord(salesRes.value,name) : null;
+            const fallback = (await saved)[name];
+            const cached = steamFields(fallback);
+            const parsedHist = page?.history || (cached.stHist ? fallback.history : null);
+            entry.steamPageStatus = salesRes.status === 'rejected'
+              ? (/^HTTP [0-9]{3}$/.test(salesRes.reason?.message) ? salesRes.reason.message : 'unavailable')
+              : page?.history ? 'exact' : 'no-exact-usd';
+            if (page?.ask || (!entry.steamSellOrderUsd && !entry.lowestUsd && cached.stSellOrd)) {
+              entry.live = true;
+              entry.steamSellOrderUsd = page?.ask || cached.stSellOrd;
+              entry.askVerifiedAt = page?.ask ? page.observed : cached.stAskVerifiedAt;
+              entry.steamSellCount = page?.ask ? page.levels[0]?.[1] || 1 : cached.stSellCnt;
+            }
             if (parsedHist) {
               entry.live = true;
               entry.histLive = true;
               entry.historyScope = 'exact-usd';
+              entry.historyVerifiedAt = page?.history ? page.observed : fallback.observed;
               entry.sold24hChecked = true;
               entry.volume24h = parsedHist.sold24h;
               entry.sold7d = Math.max(parsedHist.sold7d, parsedHist.sold24h);
