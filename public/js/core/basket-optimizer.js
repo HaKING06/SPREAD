@@ -447,10 +447,22 @@ function solveLeg1TopForCount(cands, cap, k, opts, effectiveMaxQ1, topN = 3, req
     }
   }
 
-  return Array.from(bestByKey.values())
-    .sort((a, b) => b.score - a.score)
-    .slice(0, topN)
-    .map((x) => x.lines);
+  const ranked = [...bestByKey.values()].sort((a,b) => b.score - a.score);
+  const shortlist = new Set(ranked.slice(0, topN));
+  // Keep dollar leaders even when a smaller allocation has a higher percentage.
+  // Conversion assumptions only select candidates. Final ranking uses real exits.
+  if (topN >= 4) {
+    for (const conversion of [0.82, 0.91]) {
+      let highest = -Infinity, leader;
+      for (const candidate of ranked) {
+        const value = candidate.lines.reduce((sum, line) =>
+          sum + line.netSteamUsd * conversion - line.spentUsd - line.slippageUsd, 0);
+        if (value > highest) { highest = value; leader = candidate; }
+      }
+      if (leader) shortlist.add(leader);
+    }
+  }
+  return [...shortlist].map(x => x.lines);
 }
 
 /**
@@ -918,9 +930,9 @@ export function optimizeParallelBaskets(items, opts, capitalUsd, filters = {}) {
   if (capitalUsd < DIVERSIFIED_BUDGET_USD) return null;
   const half = Math.floor(capitalUsd * 50) / 100;
   const budgets = [half, Math.round((capitalUsd - half) * 100) / 100];
-  const planAt = (pool, budget) => optimizeMultiItemBasket(pool, opts, budget, {
-    ...filters, requireMulti: true
-  })?.plan;
+  const planAt = (pool, budget) => filters.directSplit
+    ? searchBasketAtBudget(pool, opts, budget, { ...filters, requireMulti: true }, true)?.plan
+    : optimizeMultiItemBasket(pool, opts, budget, { ...filters, requireMulti: true })?.plan;
   // Separate pools by the underlying market name, including phase aliases.
   const keyOf = bookKey;
   const first = planAt(items, budgets[0]);
@@ -937,7 +949,7 @@ export function optimizeParallelBaskets(items, opts, capitalUsd, filters = {}) {
     cashProfitUsd: sum('cashOnlyProfitUsd'),
     stressProfitUsd: sum('stressProfitUsd'),
     leftoverSteamUsd: sum('leftoverSteamUsd'),
-    spentUsd: sum('totalSpentUsd'),
+    spentUsd: sum('entryCostUsd'),
     minDays: Math.max(first.minDays, second.minDays),
     maxDays: Math.max(first.maxDays, second.maxDays)
   };

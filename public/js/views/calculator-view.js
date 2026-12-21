@@ -1585,7 +1585,12 @@ export function initCalculatorView(app) {
             const cases = optimizeMultiItemBasket(app.items, evalOpts, s.capitalUsd, {
               ...comparisonFilters, style: 'CASES'
             })?.plan;
-            const parallel = optimizeParallelBaskets(app.items, evalOpts, s.capitalUsd, comparisonFilters);
+            const standardSplit = optimizeParallelBaskets(app.items, evalOpts, s.capitalUsd, comparisonFilters);
+            const patientSplit = optimizeParallelBaskets(app.items, evalOpts, s.capitalUsd, {
+              ...patientFilters, directSplit: true
+            });
+            const parallel = patientSplit && (!standardSplit || patientSplit.cashProfitUsd > standardSplit.cashProfitUsd)
+              ? patientSplit : standardSplit;
             clearNode(results);
             const comparedAt = new Date().toLocaleTimeString(trNow ? 'tr-TR' : 'en-US', { hour: '2-digit', minute: '2-digit' });
             results.appendChild(el('div', { className: 'strategy-data-note' }, trNow
@@ -1615,7 +1620,8 @@ export function initCalculatorView(app) {
               ? 'Bu filtrelerle kârlı bir kasa sepeti bulunamadı.'
               : 'No profitable case basket fits these filters.'));
             if (parallel) {
-              const title = `${money(parallel.budgets[0])} + ${money(parallel.budgets[1])}`;
+              const speed = parallel === patientSplit ? (trNow ? 'Sabırlı · ' : 'Patient · ') : '';
+              const title = `${speed}${money(parallel.budgets[0])} + ${money(parallel.budgets[1])}`;
               results.appendChild(el('section', { className: 'basket-alternative-route' },
                 el('strong', null, `${trNow ? 'İki bağımsız sepet' : 'Two independent baskets'} · ${title}`),
                 describe(parallel.cashProfitUsd, parallel.stressProfitUsd, parallel.minDays, parallel.maxDays),
