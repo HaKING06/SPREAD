@@ -1,0 +1,35 @@
+name: Refresh sales volume
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/volume.yml', 'scripts/publish-volume.mjs', 'src/volume.js']
+permissions:
+  contents: write
+concurrency: sales-volume
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/publish-volume.mjs
+      - name: Publish validated volumes separately from application releases
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/volume.index"
+          git read-tree --empty
+          git add -f volume.json
+          parent=()
+          if git ls-remote --exit-code origin refs/heads/market-volume; then
+            git fetch --depth=1 origin refs/heads/market-volume
+            parent=(-p FETCH_HEAD)
+          fi
+          commit=$(git commit-tree "$(git write-tree)" "${parent[@]}" -m "Refresh sales volumes")
+          git push origin "$commit:refs/heads/market-volume"
