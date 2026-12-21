@@ -66,6 +66,7 @@ function mergeCatalogAndPrices(catalogItems, priceMap, customItems = []) {
     seen.add(meta.n);
     merged.push({
       ...meta,
+      waxSteam: Number(p.waxSteam) || 0,
       steamWindowDays: p.steamWindowDays || 0,
       stHistoryVerifiedAt: p.stHistoryVerifiedAt,
       stPeakDay7: p.stPeakDay7 || 0,

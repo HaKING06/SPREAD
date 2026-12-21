@@ -18,6 +18,7 @@ const STEAM_CACHE_TTL = 900;  // 15 minutes
 const FX_CACHE_TTL = 3600;    // 1 hour
 
 const UPSTREAM = {
+  waxpeer: 'https://api.waxpeer.com/v1/prices',
   csfloatLive: 'https://csfloat.com/api/v1/listings/price-list',
   csfloatOrders: 'https://prices.csgotrader.app/latest/csfloat.json',
   buff163: 'https://prices.csgotrader.app/latest/buff163.json',
@@ -112,7 +113,7 @@ async function readEvidence(env) {
   for (const [name,row] of Object.entries(state.steam||{})) {
     if (row.observed > (steam[name]?.observed||0)) steam[name]=row;
   }
-  return {steam,cash:state.cash||{}};
+  return {steam,cash:state.cash||{},stats:state.stats||{}};
 }
 
 async function readSteamFeed() {
@@ -146,7 +147,7 @@ async function handleApiMarket(request, env, ctx) {
 
     const sourceTimes = {};
     const fetchFeed = (name, source = name) => fetchJsonWithTimeout(UPSTREAM[name], 12000, source, sourceTimes);
-    const [catalogRes, cfLiveRes, cfOrdRes, buffRes, steamRes, ypRes, mcsRes, spRes, historyRes] = await Promise.allSettled([
+    const [catalogRes, cfLiveRes, cfOrdRes, buffRes, steamRes, ypRes, mcsRes, spRes, historyRes, waxRes] = await Promise.allSettled([
       env.ASSETS.fetch(catalogReq),
       fetchFeed('csfloatLive'),
       fetchFeed('csfloatOrders'),
@@ -154,7 +155,7 @@ async function handleApiMarket(request, env, ctx) {
       fetchFeed('steam'),
       fetchFeed('youpin'),
       fetchFeed('marketCsgo', 'marketVol'),
-      loadHistory(sourceTimes), readEvidence(env)
+      loadHistory(sourceTimes), readEvidence(env), fetchJsonWithTimeout(UPSTREAM.waxpeer,4500,"waxpeer",sourceTimes)
     ]);
 
     if (catalogRes.status !== 'fulfilled' || !catalogRes.value.ok) {
@@ -187,6 +188,12 @@ async function handleApiMarket(request, env, ctx) {
       }
     }
 
+    const ref = new Map();
+    if (waxRes.value?.success && Array.isArray(waxRes.value.items)) {
+      for (const row of waxRes.value.items)
+        if (row?.name && Number.isSafeInteger(row.steam_price) && row.steam_price>0)
+          ref.set(row.name,row.steam_price/1000);
+    }
     const histories = historyRes.value?.steam || {};
     const cashGraph = historyRes.value?.cash || {};
     let historyCount = 0, askCount = 0;
@@ -239,6 +246,7 @@ async function handleApiMarket(request, env, ctx) {
         if (verified.stAskVerifiedAt) askCount++;
         prices[key] = {
           ...verified,
+          waxSteam: ph ? 0 : ref.get(baseMhn) || 0,
           ...(ph ? {} : cashFields(cashGraph[key])),
           s: round2(effSteamUsd),
           s7: round2(st7 || effSteamUsd),
@@ -268,6 +276,7 @@ async function handleApiMarket(request, env, ctx) {
       ok: true,
       mode: 'live-edge',
       steamEvidence: { historyCount, askCount },
+      waxReferences: ref.size,
       updatedAt: new Date().toISOString(),
       sourceTimes,
       ...(!volumeCount && { volumeStatus: spRes.status === 'fulfilled' ? 'empty'
@@ -412,7 +421,9 @@ function parseSteamSummaryCount(htmlStr) {
         // Ignore
       }
 
-    const {steam:saved} = await readEvidence(env);
+    const {steam:saved,stats} = await readEvidence(env);
+    const steamPaused = stats.steam?.retryAt > Date.now();
+    const cashPaused = stats.cash?.retryAt > Date.now();
     const results = {};
       await Promise.allSettled(
         rawNames.map(async (name) => {
@@ -422,20 +433,20 @@ function parseSteamSummaryCount(htmlStr) {
           const fallback = saved[name];
           const cached = steamFields(fallback);
           const complete = cached.stHist && cached.stSellOrd;
-          const stPoTask = complete ? Promise.resolve(null) : fetchJsonWithTimeout(
+          const stPoTask = steamPaused || complete ? Promise.resolve(null) : fetchJsonWithTimeout(
             `https://steamcommunity.com/market/priceoverview/?appid=730&currency=1&market_hash_name=${enc}`,
             4500
           );
           const stHistTask =
-            !complete && nid > 0
+            !steamPaused && !complete && nid > 0
               ? fetchJsonWithTimeout(
                 `https://steamcommunity.com/market/itemordershistogram?country=US&language=english&currency=1&item_nameid=${nid}&two_factor=0`,
                 4500
               )
               : Promise.resolve(null);
-          const stSalesTask = cached.stHist ? Promise.resolve(null) : fetchTextWithTimeout(`https://steamcommunity.com/market/listings/730/${enc}`, 7000);
+          const stSalesTask = steamPaused || cached.stHist ? Promise.resolve(null) : fetchTextWithTimeout(`https://steamcommunity.com/market/listings/730/${enc}`, 7000);
           const cfTask =
-            mkt === 'CSFLOAT' && baseQueryName === name
+            !cashPaused && mkt === 'CSFLOAT' && baseQueryName === name
               ? fetchJsonWithTimeout(`https://csfloat.com/api/v1/history/${enc}/graph`, 5000)
               : Promise.resolve(null);
 

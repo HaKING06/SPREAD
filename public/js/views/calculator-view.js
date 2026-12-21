@@ -53,6 +53,7 @@ export function initCalculatorView(app) {
   let lastBasket = null;
   let lastSteamVerifyKey = '';
   let comparisonView = null;
+  let scanWorker, scanKey;
   const quoteAttempts = new Map();
   const evidenceChecks = new Map();
   const entryHistoryAttempts = new Map();
@@ -1269,6 +1270,49 @@ export function initCalculatorView(app) {
       useBuyOrderForLeg2: s.useBuyOrderForLeg2,
       conservativeSteamPrice: s.conservativeSteamPrice
     };
+    const scan = document.getElementById('portfolioScan');
+    const budget = s.capitalUsd;
+    const identity = JSON.stringify([budget,evalOpts,advisorFilters,cur,isTr(),app.market.updatedAt,verified.length]);
+    if (scan && typeof Worker !== 'undefined' && scanKey !== identity) {
+      scanWorker?.terminate();
+      scanKey=identity;
+      const tr=isTr();
+      const label=tr?'Bütçeyi bölerek tahmini sepetleri tara':'Scan indicative split portfolios';
+      const button=el('button',{className:'btn',type:'button'},label);
+      const output=el('div');
+      scan.replaceChildren(button,el('span',{className:'strategy-data-note'},tr
+        ? 'Bağımsız ön hesap · Güncel ilanı teyit edilmemiş ürünleri de içerir. Ana öneriyi değiştirmez.'
+        : 'Separate estimate including unverified listings. Your main plan stays unchanged.'),output);
+      button.onclick=()=>{
+        button.disabled=true;
+        button.textContent=tr?'Sepetler karşılaştırılıyor…':'Comparing portfolios…';
+        const worker=scanWorker=new Worker('/js/portfolio-worker.js',{type:'module'});
+        const finish=()=>{
+          worker.terminate();
+          button.disabled=false;
+          button.textContent=label;
+        };
+        worker.onerror=()=>{finish();output.textContent=tr?'Tarama tamamlanamadı.':'Scan failed.';};
+        worker.onmessage=({data:r})=>{
+          finish();
+          if (!r) {output.textContent=tr?'Uygun kârlı plan bulunamadı.':'No profitable plan found.';return;}
+          const warning=tr?'Fiyat stresinde net sonuç':'Net under price stress';
+          output.replaceChildren(
+            el('strong',null,(tr?'Teyit bekleyen tahmini nakit kârı ':'Unverified estimated cash profit ')+money(r.profit/100,true)),
+            el('div',{className:r.stress<0?'scan-stress':''},warning+' '+money(r.stress/100,true)),
+            el('div',null,tr? r.scanned+' ürün · Kullanılan '+money(r.spent/100)+' · Boşta '+money(budget-r.spent/100)
+              :r.scanned+' items · Used '+money(r.spent/100)+' · Idle '+money(budget-r.spent/100)),
+            ...r.plans.map((p,i)=>el('details',null,
+              el('summary',null,(tr?'Sepet ':'Basket ')+(i+1)+' · '+money(p.entryCostUsd)+' → '+money(p.entryCostUsd+p.cashOnlyProfitUsd)+' · '+money(p.cashOnlyProfitUsd,true)),
+              el('div',null,(tr?'Steam kapsamı %':'Steam coverage %')+p.execution.coveragePct+' · '+p.minDays+'–'+p.maxDays+(tr?' gün':' days')),
+              ...[p.leg1Lines,p.leg2Lines].flatMap((lines,leg)=>[
+                el('strong',null,leg?(tr?'Nakde dönüş':'Cash out'):(tr?'Alım':'Entry')),
+                ...lines.map(l=>el('div',null,l.qty+' × '+l.item.n+' · '+money(leg?l.steamCostUsd:l.spentUsd)))
+              ]))));
+        };
+        worker.postMessage({items:app.items,opts:evalOpts,budget,filters:{...advisorFilters}});
+      };
+    }
     const basketHost = document.getElementById('basketBlueprintPanel');
     const agentHost = document.getElementById('spreadAgentCard');
     const modePillEl = document.getElementById('splitModeAgentPill');

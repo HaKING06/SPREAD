@@ -1,5 +1,10 @@
 # Changelog
 
+## 13.1.0 - 2026-12-21
+
+- Compare independent baskets on a separate indicative screen. Preserve strict Steam verification.
+- Cross-check reference prices with Waxpeer. Respect collector cooldowns during interactive checks.
+
 ## 13.0.0 - 2026-12-21
 
 - Run scheduled market collection on Cloudflare with persistent cursors, per-source cooldowns and a public freshness endpoint.
