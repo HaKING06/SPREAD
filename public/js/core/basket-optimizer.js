@@ -473,24 +473,59 @@ function solveLeg1TopForCount(cands, cap, k, opts, effectiveMaxQ1, topN = 3, req
  *   - Parallel Queue Clearing Time (keeps max(fillDays) minimized across all books!)
  *   - Concentration Guard (avoids dumping 95% into 1 skin when splitting across 2-4 skins)
  */
+function exitLimit(c, capacity, wallet, capital, isCSFloat) {
+  return Math.max(0, Math.min(
+    Math.floor((wallet + 1e-8) / Math.max(0.01, c.m.steamUsd)),
+    isCSFloat && c.qty > 0 ? Math.max(6, Math.floor(c.qty * 0.55)) : 50,
+    capacity.qty,
+    hasCurrentSteamAsk(c.item) && c.item.stSellCnt > 0 ? Math.floor(c.item.stSellCnt) : Infinity,
+    capital >= DIVERSIFIED_BUDGET_USD ? (capacity.daily >= 12 ? 100 : 50) : 35
+  ));
+}
+
+// Reuse the residual wallet when replacing an exit. Keep all entry quantities,
+// product counts and capacity limits fixed. Re-evaluate the complete cash ledger.
+function improveExits(plan, pool, cap, opts) {
+  const wallet = plan.totalNetSteamUsd;
+  const lines = [...plan.leg2Lines];
+  const used = new Set([...plan.leg1Lines, ...lines].map(l => bookKey(l.item)));
+  const share = lines.length === 1 ? 1 : Math.max(0.2, 1 / lines.length + 0.14);
+  let remaining = wallet - plan.totalSteamUsedUsd;
+  let changed = false;
+  for (const [index,line] of lines.entries()) {
+    const funds = Math.min(wallet * share, remaining + line.steamCostUsd);
+    let best = line.cashReturnUsd - line.slippageUsd;
+    let next = null;
+    const key = bookKey(line.item);
+    used.delete(key);
+    for (const c of pool) {
+      if (c.m.steamUsd > funds || used.has(bookKey(c.item))) continue;
+      const qty = exitLimit(c, c.capacity, funds, cap, opts.marketplace !== 'YOUPIN');
+      const gross = qty * c.m.netSell;
+      const net = gross - (opts.useBuyOrderForLeg2 ? 0 : slipCost(gross, qty, c.qty, 1.5));
+      if (net > best + 0.005) {
+        best = net;
+        next = {c,qty};
+      }
+    }
+    if (next) {
+      lines[index] = buildLeg2Line(next.c, next.qty, opts);
+      remaining += line.steamCostUsd - lines[index].steamCostUsd;
+      changed = true;
+    }
+    used.add(bookKey(lines[index].item));
+  }
+  if (!changed) return null;
+  const result = evaluateFullBasket(plan.leg1Lines, {lines}, cap, opts, plan.k1Requested, plan.k2Requested);
+  return result.totalSteamUsedUsd <= wallet && result.cashOnlyProfitUsd > plan.cashOnlyProfitUsd ? result : null;
+}
+
 function allocateSteamAcrossSubset(subset, steamWalletUsd, opts, capitalUsd, allowPartial = false) {
   const k = subset.length;
   const isCSFloat = opts.marketplace !== 'YOUPIN';
   const qtys = new Array(k).fill(0);
   const capacities = subset.map(c => c.capacity || getSaleCapacity(c.item, opts.marketplace, 2));
-  const maxQtys = subset.map((c, i) =>
-    Math.max(
-      0,
-      Math.min(
-        Math.floor((steamWalletUsd + 1e-8) / Math.max(0.01, c.m.steamUsd)),
-        isCSFloat && c.qty > 0 ? Math.max(6, Math.floor(c.qty * 0.55)) : 50,
-        capacities[i].qty,
-        hasCurrentSteamAsk(c.item) && c.item.stSellCnt > 0 ? Math.floor(c.item.stSellCnt) : Infinity,
-        capitalUsd >= DIVERSIFIED_BUDGET_USD && capacities[i].daily >= 12 ? 100
-          : capitalUsd >= DIVERSIFIED_BUDGET_USD ? 50 : 35
-      )
-    )
-  );
+  const maxQtys = subset.map((c, i) => exitLimit(c, capacities[i], steamWalletUsd, capitalUsd, isCSFloat));
 
   let rem = steamWalletUsd;
 
@@ -1189,6 +1224,13 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
   if (requestedCandidates.length === 0) return null;
 
   requestedCandidates.sort(profitSearch ? (a, b) => compareProfitPlans(a, b, profitSearch) : (a, b) => b.basketScore - a.basketScore);
+  if (profitSearch && profitSearch !== 'stress') {
+    for (const plan of requestedCandidates.slice(0, 8)) {
+      const improved = improveExits(plan, leg2Pool, cap, opts);
+      if (improved) requestedCandidates.push(improved);
+    }
+    requestedCandidates.sort((a,b) => compareProfitPlans(a,b,profitSearch));
+  }
   const selected = requestedCandidates[0];
   if (filters.onCandidates) filters.onCandidates(requestedCandidates);
 

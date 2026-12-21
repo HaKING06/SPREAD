@@ -100,6 +100,10 @@ for (const budget of [15, 50, 100, 500, 1500, 5000]) {
   if (!route) continue;
   assert.ok(route.entryCostUsd <= budget + 1e-8 && route.cashOnlyProfitUsd > 0);
   assert.ok(route.k1 <= 5 && route.k2 <= 10);
+  const books = [...route.leg1Lines,...route.leg2Lines].map(l => l.item.mhn || l.item.n);
+  assert.equal(new Set(books).size, books.length);
+  for (const line of route.leg2Lines) assert.ok(line.qty > 0 && line.qty <= line.saleCapacity.qty);
+  assert.equal(Math.round((route.exitProceedsUsd - route.entryCostUsd)*100),Math.round(route.cashOnlyProfitUsd*100));
   assert.ok(route.totalSteamUsedUsd <= route.totalNetSteamUsd + 1e-8);
 }
 
