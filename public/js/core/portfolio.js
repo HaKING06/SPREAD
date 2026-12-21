@@ -34,11 +34,29 @@ export function screenPortfolio(items,opts,budget,filters={}) {
       if(qualifies(p,strict) && p.entryCostUsd<=cap && p.totalSteamUsedUsd<=p.totalNetSteamUsd) pairs.push(p);
     });
   }
+  // Include the same low and medium wallet candidates at every higher balance.
+  // Keep whole plans, not a multiple of the best unit price.
+  for (const cap of [10,20,30,40,50,75,100,125,150,200,300,500,900]) {
+    if(cap>budget) break;
+    if(cap===budget) continue;
+    const accept=plans=>{
+      for(const p of plans) {
+        if(p && p.entryCostUsd<=cap && p.totalSteamUsedUsd<=p.totalNetSteamUsd &&
+          qualifies(p,strict)) pairs.push(p);
+      }
+    };
+    for(const objective of ['cash','stress']) {
+      const pick=optimizeMultiItemBasket(universe,settings,cap,{...filters,objective,
+        verifiedSearch:strict,excludedExitNames:disallowed,onCandidates:accept});
+      accept([pick?.plan]);
+    }
+  }
   for (const rank of [p=>p.cashOnlyProfitUsd,p=>p.cashOnlyRoiPct,p=>p.cashOnlyProfitUsd/Math.sqrt(p.entryCostUsd)]) {
     const occupied=new Set(),plans=[];
     let spent=0,profit=0,stress=0,slots=0;
     for (const p of pairs.sort((a,b)=>rank(b)-rank(a))) {
-      const books=[key(p.leg1Lines[0].item),key(p.leg2Lines[0].item)];
+      const books=[...p.leg1Lines,...p.leg2Lines].map(l=>key(l.item));
+      if (new Set(books).size!==books.length) continue;
       if (books.some(k=>occupied.has(k)) || spent+cents(p.entryCostUsd)>total || slots+p.totalQ1+p.totalQ2>1000) continue;
       books.forEach(k=>occupied.add(k));
       plans.push(p);

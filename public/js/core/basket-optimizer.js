@@ -1201,7 +1201,7 @@ function searchBasketAtBudget(items, opts, capitalUsd, filters, profitSearch) {
     const bidAskOk = vel.bidAskPct === 0 || vel.bidAskPct >= (isCSFloat ? 85 : 88);
     const l2TierOk = allowedTiers.has(vel.tier) && (minSpeed === 'MODERATE' || vel.tier === 'A' || vel.tier === 'B');
     const l2NoKnife = !vel.isKnifeOrGlove || (cap >= 1500 && vel.sold7d >= 8 && qty >= 60);
-    const l2MinPrice = filters.verifiedSearch && hasCurrentSteamAsk(item) ? 0.5 : cap < 120 ? Math.max(0.5, cap / 40) : Math.max(tier.minL2Price * 0.7, cap / (cap >= DIVERSIFIED_BUDGET_USD ? 160 : 60), 4);
+    const l2MinPrice = filters.pairScreen || (filters.verifiedSearch && hasCurrentSteamAsk(item)) ? 0.5 : cap < 120 ? Math.max(0.5, cap / 40) : Math.max(tier.minL2Price * 0.7, cap / (cap >= DIVERSIFIED_BUDGET_USD ? 160 : 60), 4);
     const maxL2Loss = cap >= 1500 || minSpeed === 'MODERATE' ? 21 : 15.5;
     const l2NotAnom = m.leg2LossPct >= 3.0 || (vel.tier === 'A' && vel.mktVol >= 150 && m.leg2LossPct >= 0.5);
 
