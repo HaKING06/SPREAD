@@ -2463,6 +2463,8 @@ export function runMonteCarloSimulation({
  */
 export function rebalanceBasketLeg(leg1Lines, leg2Lines, targetLegNum, capitalUsd, opts, findItemFn) {
   const cap = Math.max(1, Number(capitalUsd) || 200);
+  const fillRemaining = Boolean(opts?.fillRemainingBudget);
+  const INTERACTIVE_MAX_QTY = 950;
 
   if (targetLegNum === 2) {
     if (!Array.isArray(leg2Lines) || leg2Lines.length === 0) return leg2Lines;
@@ -2478,18 +2480,19 @@ export function rebalanceBasketLeg(leg1Lines, leg2Lines, targetLegNum, capitalUs
     const meta = leg2Lines.map((line) => {
       const catalogItem = typeof findItemFn === 'function' ? findItemFn(line.name) : null;
       const synthItem = catalogItem || { n: line.name, s: line.steamUsd, cf: line.marketUsd, yp: line.marketUsd, q: 120, v7: 15, v30: 60, mv: 60 };
-      const capLimit = Math.max(0, getSaleCapacity(synthItem, opts.marketplace, 2).qty);
+      const safeCap = Math.max(0, getSaleCapacity(synthItem, opts.marketplace, 2).qty);
       const steamUsd = Math.max(0.01, Number(line.steamUsd) || 0.01);
       const netSell = calcNetSellUsd(Number(line.marketUsd) || 0, opts.sellFeePct, opts.withdrawFeePct);
       const m2 = steamUsd > 0 ? netSell / steamUsd : 0;
-      const prevSpend = Math.max(0, Math.floor(Number(line.qty) || 0)) * steamUsd;
-      return { line, steamUsd, capLimit, m2, prevSpend };
+      const prevQty = Math.max(0, Math.floor(Number(line.qty) || 0));
+      const prevSpend = (fillRemaining && prevQty === 0 ? 1 : prevQty) * steamUsd;
+      return { line, steamUsd, capLimit: safeCap, safeCap, m2, prevSpend };
     });
 
     const sumPrev = meta.reduce((acc, x) => acc + x.prevSpend, 0);
     const shares = meta.map((x) => (sumPrev > 0 ? x.prevSpend / sumPrev : 1 / k));
 
-    // Phase 1: Scale proportionally to each remaining item's target share of totalSteamUsd
+    // Phase 1: Scale proportionally to each remaining item's target share of totalSteamUsd (within safe liquidity first)
     const qtys = meta.map((x, i) => {
       if (x.capLimit <= 0 || x.steamUsd > totalSteamUsd + 1e-8) return 0;
       return Math.min(x.capLimit, Math.floor((totalSteamUsd * shares[i] + 1e-8) / x.steamUsd));
@@ -2522,27 +2525,61 @@ export function rebalanceBasketLeg(leg1Lines, leg2Lines, targetLegNum, capitalUs
       usedSteam -= meta[dropIdx].steamUsd;
     }
 
-    // Phase 2: Proportional remainder fill until no remaining item can take another unit within capacity & Steam wallet
-    const maxIter = meta.reduce((acc, x) => acc + x.capLimit, 0) + 16;
-    for (let iter = 0; iter < maxIter; iter++) {
-      const rem = totalSteamUsd - usedSteam;
-      let bestIdx = -1;
-      let bestDeficit = Infinity;
-      let bestM2 = -Infinity;
-      for (let i = 0; i < k; i++) {
-        if (qtys[i] >= meta[i].capLimit) continue;
-        if (meta[i].steamUsd > rem + 1e-8) continue;
-        const nextShare = ((qtys[i] + 1) * meta[i].steamUsd) / totalSteamUsd;
-        const deficit = nextShare - shares[i];
-        if (deficit < bestDeficit - 1e-6 || (Math.abs(deficit - bestDeficit) <= 1e-6 && meta[i].m2 > bestM2)) {
-          bestDeficit = deficit;
-          bestM2 = meta[i].m2;
-          bestIdx = i;
+    const fillPassLeg2 = (limitFn) => {
+      // Fast proportional jump for large leftover pools before unit-by-unit greedy fill
+      const remStart = totalSteamUsd - usedSteam;
+      if (remStart > 0.01) {
+        for (let i = 0; i < k; i++) {
+          const lim = limitFn(i);
+          if (qtys[i] >= lim) continue;
+          const targetTotal = Math.min(lim, Math.floor((totalSteamUsd * shares[i] + 1e-8) / meta[i].steamUsd));
+          if (targetTotal > qtys[i]) {
+            const maxAfford = Math.floor((totalSteamUsd - usedSteam + 1e-8) / meta[i].steamUsd);
+            const add = Math.min(targetTotal - qtys[i], maxAfford);
+            if (add > 0) {
+              qtys[i] += add;
+              usedSteam += add * meta[i].steamUsd;
+            }
+          }
         }
       }
-      if (bestIdx < 0) break;
-      qtys[bestIdx] += 1;
-      usedSteam += meta[bestIdx].steamUsd;
+
+      const maxIter = Math.min(2000, meta.reduce((acc, _, i) => acc + limitFn(i), 0) + 16);
+      for (let iter = 0; iter < maxIter; iter++) {
+        const rem = totalSteamUsd - usedSteam;
+        let bestIdx = -1;
+        let bestDeficit = Infinity;
+        let bestM2 = -Infinity;
+        for (let i = 0; i < k; i++) {
+          if (qtys[i] >= limitFn(i)) continue;
+          if (meta[i].steamUsd > rem + 1e-8) continue;
+          const nextShare = ((qtys[i] + 1) * meta[i].steamUsd) / totalSteamUsd;
+          const deficit = nextShare - shares[i];
+          if (deficit < bestDeficit - 1e-6 || (Math.abs(deficit - bestDeficit) <= 1e-6 && meta[i].m2 > bestM2)) {
+            bestDeficit = deficit;
+            bestM2 = meta[i].m2;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx < 0) break;
+        qtys[bestIdx] += 1;
+        usedSteam += meta[bestIdx].steamUsd;
+      }
+    };
+
+    // Phase 2A: Fill within strict safe sale capacity first
+    fillPassLeg2((i) => meta[i].safeCap);
+
+    // Phase 2B (Interactive Trade Desk only): If Steam wallet still has freed room because all active items
+    // already hit their strict 3-day cap, proportionally scale active items up to fill the wallet cleanly!
+    if (fillRemaining) {
+      for (let i = 0; i < k; i++) {
+        if (qtys[i] === 0 && usedSteam + meta[i].steamUsd <= totalSteamUsd + 1e-8) {
+          qtys[i] = 1;
+          usedSteam += meta[i].steamUsd;
+        }
+      }
+      fillPassLeg2(() => INTERACTIVE_MAX_QTY);
     }
 
     return leg2Lines.map((line, i) => ({ ...line, qty: qtys[i] }));
@@ -2560,9 +2597,9 @@ export function rebalanceBasketLeg(leg1Lines, leg2Lines, targetLegNum, capitalUs
     const depth = Number(item.q) || 0;
     const saleCap = Math.max(1, getSaleCapacity(item, opts.marketplace, 1).qty);
     const prevQty = Math.max(0, Math.floor(Number(line.qty) || 0));
-    const capLimit = Math.min(950, saleCap);
-    const prevSpend = Math.min(prevQty, capLimit) * effBuy;
-    return { line, effBuy, leg1ProfitPct, depth, capLimit, prevSpend };
+    const safeCap = Math.min(INTERACTIVE_MAX_QTY, saleCap);
+    const prevSpend = (fillRemaining ? Math.max(1, prevQty) : Math.min(prevQty, safeCap)) * effBuy;
+    return { line, effBuy, leg1ProfitPct, depth, capLimit: safeCap, safeCap, prevSpend };
   });
 
   const lineTotalCost = (i, q) => {
@@ -2574,10 +2611,10 @@ export function rebalanceBasketLeg(leg1Lines, leg2Lines, targetLegNum, capitalUs
   const sumPrev = meta.reduce((acc, x) => acc + x.prevSpend, 0);
   const shares = meta.map((x) => (sumPrev > 0 ? x.prevSpend / sumPrev : 1 / k));
 
-  // Phase 1: Proportional target quantities per remaining item
+  // Phase 1: Proportional target quantities per remaining item (within safe liquidity first)
   const qtys = meta.map((x, i) => {
     const targetUsd = cap * shares[i];
-    let q = Math.min(x.capLimit, Math.floor((targetUsd + 1e-8) / x.effBuy));
+    let q = Math.min(x.safeCap, Math.floor((targetUsd + 1e-8) / x.effBuy));
     while (q > 0 && lineTotalCost(i, q) > targetUsd + 1e-8) q -= 1;
     return Math.max(0, q);
   });
@@ -2604,7 +2641,7 @@ export function rebalanceBasketLeg(leg1Lines, leg2Lines, targetLegNum, capitalUs
 
   // Ensure every affordable item gets at least 1 unit
   for (let i = 0; i < k; i++) {
-    if (qtys[i] === 0 && meta[i].capLimit >= 1) {
+    if (qtys[i] === 0 && (fillRemaining || meta[i].safeCap >= 1)) {
       const c1 = lineTotalCost(i, 1);
       if (usedCash + c1 <= cap + 1e-8) {
         qtys[i] = 1;
@@ -2613,31 +2650,41 @@ export function rebalanceBasketLeg(leg1Lines, leg2Lines, targetLegNum, capitalUs
     }
   }
 
-  // Phase 2: Proportional remainder fill up to budget / liquidity ceiling
-  const maxIter = Math.min(2000, meta.reduce((acc, x) => acc + x.capLimit, 0) + 16);
-  for (let iter = 0; iter < maxIter; iter++) {
-    const rem = cap - usedCash;
-    let bestIdx = -1;
-    let bestDeficit = Infinity;
-    let bestPct = -Infinity;
-    let bestDelta = 0;
-    for (let i = 0; i < k; i++) {
-      if (qtys[i] >= meta[i].capLimit) continue;
-      const curCost = lineTotalCost(i, qtys[i]);
-      const nextCost = lineTotalCost(i, qtys[i] + 1);
-      const delta = nextCost - curCost;
-      if (delta > rem + 1e-8) continue;
-      const deficit = nextCost / cap - shares[i];
-      if (deficit < bestDeficit - 1e-6 || (Math.abs(deficit - bestDeficit) <= 1e-6 && meta[i].leg1ProfitPct > bestPct)) {
-        bestDeficit = deficit;
-        bestPct = meta[i].leg1ProfitPct;
-        bestIdx = i;
-        bestDelta = delta;
+  const fillPassLeg1 = (limitFn) => {
+    const maxIter = Math.min(2000, meta.reduce((acc, _, i) => acc + limitFn(i), 0) + 16);
+    for (let iter = 0; iter < maxIter; iter++) {
+      const rem = cap - usedCash;
+      let bestIdx = -1;
+      let bestDeficit = Infinity;
+      let bestPct = -Infinity;
+      let bestDelta = 0;
+      for (let i = 0; i < k; i++) {
+        if (qtys[i] >= limitFn(i)) continue;
+        const curCost = lineTotalCost(i, qtys[i]);
+        const nextCost = lineTotalCost(i, qtys[i] + 1);
+        const delta = nextCost - curCost;
+        if (delta > rem + 1e-8) continue;
+        const deficit = nextCost / cap - shares[i];
+        if (deficit < bestDeficit - 1e-6 || (Math.abs(deficit - bestDeficit) <= 1e-6 && meta[i].leg1ProfitPct > bestPct)) {
+          bestDeficit = deficit;
+          bestPct = meta[i].leg1ProfitPct;
+          bestIdx = i;
+          bestDelta = delta;
+        }
       }
+      if (bestIdx < 0) break;
+      qtys[bestIdx] += 1;
+      usedCash += bestDelta;
     }
-    if (bestIdx < 0) break;
-    qtys[bestIdx] += 1;
-    usedCash += bestDelta;
+  };
+
+  // Phase 2A: Proportional fill within strict safe sale capacity first
+  fillPassLeg1((i) => meta[i].safeCap);
+
+  // Phase 2B (Interactive Trade Desk only): If freed budget still remains because active items hit strict cap,
+  // continue proportionally scaling active items up until cash budget (incl. slippage reserve) is cleanly utilized!
+  if (fillRemaining) {
+    fillPassLeg1(() => INTERACTIVE_MAX_QTY);
   }
 
   return leg1Lines.map((line, i) => ({ ...line, qty: qtys[i] }));

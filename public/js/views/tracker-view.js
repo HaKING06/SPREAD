@@ -195,8 +195,11 @@ export function initTrackerView(app) {
       const displayEnd = c.phase === 3 && c.actualEndUsd !== null ? c.actualEndUsd : c.expectedEndUsd;
       const displayRoi = c.capitalUsd > 0 ? (displayProfit / c.capitalUsd) * 100 : 0;
 
-      const hasMultiBasket = (c.basketLeg1?.length || 0) > 1 || (c.basketLeg2?.length || 0) > 1;
-      const renderBasketChips = (itemsArr, label, cls) =>
+      const leg1Rows = c.deskSnapshot?.leg1?.length ? c.deskSnapshot.leg1 : c.basketLeg1;
+      const leg2Rows = c.deskSnapshot?.leg2?.length ? c.deskSnapshot.leg2 : c.basketLeg2;
+      const hasMultiBasket = (leg1Rows?.length || 0) > 1 || (leg2Rows?.length || 0) > 1;
+      const hasAnyItems = Boolean(leg1Rows?.length || leg2Rows?.length);
+      const renderBasketChips = (itemsArr, label, cls, isLeg1) =>
         el(
           'div',
           { className: 'tracker-basket-group' },
@@ -204,14 +207,21 @@ export function initTrackerView(app) {
           el(
             'div',
             { className: 'tracker-basket-pills' },
-            itemsArr.map((it) =>
-              el(
+            itemsArr.map((it) => {
+              const hasPrice = Number(it.marketUsd) > 0 && Number(it.steamUsd) > 0;
+              const priceTxt = hasPrice
+                ? isLeg1
+                  ? `${money(it.marketUsd)} → Steam ${money(it.steamUsd)}`
+                  : `Steam ${money(it.steamUsd)} → ${mkt.shortName} ${money(it.marketUsd)}`
+                : null;
+              return el(
                 'span',
                 { className: 'tracker-basket-chip num' },
                 it.img ? el('img', { src: buildImageUrl(it.img), alt: it.name, className: 'tracker-chip-img' }) : null,
-                el('span', null, `${it.qty}x ${it.name}`)
-              )
-            )
+                el('span', null, `${it.qty}× ${it.name}`),
+                priceTxt ? el('span', { className: 'tracker-chip-price' }, priceTxt) : null
+              );
+            })
           )
         );
 
@@ -242,8 +252,15 @@ export function initTrackerView(app) {
               c.deskSnapshot?.exactPrices
                 ? el(
                   'span',
-                  { className: 'pill pill-mint', style: { fontSize: '10.5px' }, title: tr ? 'Kayıt anındaki birebir alış/satış fiyatları saklandı' : 'Exact saved-date buy & sell prices stored' },
+                  { className: 'pill pill-mint', style: { fontSize: '10.5px' }, title: tr ? 'Kayıt anındaki birebir alış/satış fiyatları ve kur bilgisi saklandı' : 'Exact saved-date buy/sell prices & FX snapshot stored' },
                   tr ? '📸 Kayıt Fiyatlı' : '📸 Price Snapshot'
+                )
+                : null,
+              c.deskSnapshot?.savedFxRates && c.deskSnapshot?.savedCurrency && c.deskSnapshot.savedCurrency !== 'USD' && c.deskSnapshot.savedFxRates[c.deskSnapshot.savedCurrency] > 0
+                ? el(
+                  'span',
+                  { className: 'pill pill-muted num', style: { fontSize: '10.5px' } },
+                  `1 USD = ${c.deskSnapshot.savedFxRates[c.deskSnapshot.savedCurrency].toFixed(2)} ${c.deskSnapshot.savedCurrency}`
                 )
                 : null,
               el('span', { className: 'txt-muted num', style: { fontSize: '11px' } }, `${tr ? 'Başlangıç' : 'Started'}: ${fmtShortDate(c.cycleStartedAt)}`)
@@ -271,12 +288,12 @@ export function initTrackerView(app) {
                 null,
                 el('h4', { style: { fontSize: '14px' } }, headline),
                 el('p', { className: 'txt-sec', style: { fontSize: '12px', marginTop: '2px' } }, subline),
-                hasMultiBasket
+                hasAnyItems
                   ? el(
                     'div',
                     { className: 'tracker-basket-box' },
-                    c.basketLeg1?.length ? renderBasketChips(c.basketLeg1, tr ? '1. ADIM ALIM' : 'STEP 1 BUY', 'txt-mint') : null,
-                    c.basketLeg2?.length ? renderBasketChips(c.basketLeg2, tr ? '2. ADIM ÇIKIŞ' : 'STEP 2 EXIT', 'txt-gold') : null
+                    leg1Rows?.length ? renderBasketChips(leg1Rows, tr ? '1. ADIM ALIM (KAYIT FİYATI)' : 'STEP 1 BUY (SAVED PRICE)', 'txt-mint', true) : null,
+                    leg2Rows?.length ? renderBasketChips(leg2Rows, tr ? '2. ADIM ÇIKIŞ (KAYIT FİYATI)' : 'STEP 2 EXIT (SAVED PRICE)', 'txt-gold', false) : null
                   )
                   : null
               )

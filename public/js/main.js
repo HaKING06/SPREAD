@@ -100,10 +100,36 @@ class SpreadApp {
     }
   }
 
+  applyThemeToDocument(theme) {
+    const active = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', active);
+    document.documentElement.style.colorScheme = active === 'light' ? 'light' : 'only dark';
+    const csMeta = document.querySelector('meta[name="color-scheme"]');
+    if (csMeta) csMeta.setAttribute('content', active === 'light' ? 'light' : 'only dark');
+    const tcMeta = document.querySelector('meta[name="theme-color"]');
+    if (tcMeta) tcMeta.setAttribute('content', active === 'light' ? '#f3f5f9' : '#06090f');
+  }
+
+  captureActiveFx() {
+    const fx = this.market?.fxRates || {};
+    return {
+      TRY: Math.round((Number(fx.TRY) || 0) * 10000) / 10000,
+      CNY: Math.round((Number(fx.CNY) || 0) * 10000) / 10000,
+      EUR: Math.round((Number(fx.EUR) || 0) * 10000) / 10000
+    };
+  }
+
+  enrichTrackedRow(row, found) {
+    const out = { ...row };
+    const ask = Number(found?.stSellOrd || found?.stRecentAsk || found?.s) || 0;
+    const last = Number(found?.stLast) || 0;
+    if (ask > 0) out.liveAskUsd = Math.round(ask * 100) / 100;
+    if (last > 0) out.liveLastSaleUsd = Math.round(last * 100) / 100;
+    return out;
+  }
+
   reloadFromVault() {
-    const theme = Vault.loadTheme();
-    document.documentElement.setAttribute('data-theme', theme);
-    document.documentElement.style.colorScheme = theme;
+    this.applyThemeToDocument(Vault.loadTheme());
     this.settings = Vault.loadSettings();
     this.cycles = Vault.loadCycles();
     this.customItems = Vault.loadCustomItems();
@@ -182,7 +208,8 @@ class SpreadApp {
         withdrawFeePct: s.withdrawFeePct,
         steamFeeMode: s.steamFeeMode,
         steamCustomFeePct: s.steamCustomFeePct,
-        useBuyOrderForLeg2: s.useBuyOrderForLeg2
+        useBuyOrderForLeg2: s.useBuyOrderForLeg2,
+        fillRemainingBudget: true
       };
       if (legNum === 1) {
         s.activeBasket.leg1 = rebalanceBasketLeg(s.activeBasket.leg1, s.activeBasket.leg2, 1, s.capitalUsd, evalRebalOpts, (n) => this.findItemByName(n));
@@ -334,21 +361,35 @@ class SpreadApp {
     const nowIso = new Date().toISOString();
     const tr = isTr();
 
+    const fxSnap = this.captureActiveFx();
+
     if (s.activeBasket?.leg1?.length && s.activeBasket?.leg2?.length) {
-      const b1 = s.activeBasket.leg1.map((l) => ({
-        name: l.name,
-        qty: l.qty,
-        marketUsd: Math.round((Number(l.marketUsd) || 0) * 100) / 100,
-        steamUsd: Math.round((Number(l.steamUsd) || 0) * 100) / 100,
-        img: this.findItemByName(l.name)?.img || ''
-      }));
-      const b2 = s.activeBasket.leg2.map((l) => ({
-        name: l.name,
-        qty: l.qty,
-        steamUsd: Math.round((Number(l.steamUsd) || 0) * 100) / 100,
-        marketUsd: Math.round((Number(l.marketUsd) || 0) * 100) / 100,
-        img: this.findItemByName(l.name)?.img || ''
-      }));
+      const b1 = s.activeBasket.leg1.map((l) => {
+        const found = this.findItemByName(l.name);
+        return this.enrichTrackedRow(
+          {
+            name: l.name,
+            qty: l.qty,
+            marketUsd: Math.round((Number(l.marketUsd) || 0) * 100) / 100,
+            steamUsd: Math.round((Number(l.steamUsd) || 0) * 100) / 100,
+            img: found?.img || ''
+          },
+          found
+        );
+      });
+      const b2 = s.activeBasket.leg2.map((l) => {
+        const found = this.findItemByName(l.name);
+        return this.enrichTrackedRow(
+          {
+            name: l.name,
+            qty: l.qty,
+            steamUsd: Math.round((Number(l.steamUsd) || 0) * 100) / 100,
+            marketUsd: Math.round((Number(l.marketUsd) || 0) * 100) / 100,
+            img: found?.img || ''
+          },
+          found
+        );
+      });
       const l1Summary = b1.map((l) => `${l.qty}x ${l.name}`).join(' + ');
       const l2Summary = b2.map((l) => `${l.qty}x ${l.name}`).join(' + ');
 
@@ -376,6 +417,12 @@ class SpreadApp {
           steamCustomFeePct: s.steamCustomFeePct,
           useBuyOrderForLeg2: Boolean(s.useBuyOrderForLeg2),
           isBasket: true,
+          savedCurrency: s.currency,
+          savedFxRates: fxSnap,
+          totalSpent1Usd: Math.round((c1.spentM1 || 0) * 100) / 100,
+          totalSteamNetUsd: Math.round((c1.steamAfterLeg1 || 0) * 100) / 100,
+          leftoverCashUsd: Math.round((c1.cashLeftAfterLeg1 || 0) * 100) / 100,
+          leftoverSteamUsd: Math.round((c1.steamWallet || 0) * 100) / 100,
           leg1: b1,
           leg2: b2
         },
@@ -397,28 +444,34 @@ class SpreadApp {
       this.switchTab('tracker');
       this.toast(
         tr
-          ? `Masadaki çoklu sepet (${b1.length} Al → ${b2.length} Sat) kayıt anı fiyatlarıyla takibe alındı.`
-          : `Desk basket (${b1.length} Buy → ${b2.length} Sell) tracked with exact price snapshot.`
+          ? `Masadaki çoklu sepet (${b1.length} Al → ${b2.length} Sat) aktif fiyatlarla takibe alındı.`
+          : `Desk basket (${b1.length} Buy → ${b2.length} Sell) tracked with exact active price snapshot.`
       );
       return;
     }
 
     const item1 = this.findItemByName(s.leg1.name);
     const item2 = this.findItemByName(s.leg2.name);
-    const s1Row = {
-      name: s.leg1.name,
-      qty: c1.q1,
-      marketUsd: Math.round((Number(s.leg1.marketUsd) || 0) * 100) / 100,
-      steamUsd: Math.round((Number(s.leg1.steamUsd) || 0) * 100) / 100,
-      img: item1?.img || ''
-    };
-    const s2Row = {
-      name: s.leg2.name,
-      qty: c1.q2,
-      steamUsd: Math.round((Number(s.leg2.steamUsd) || 0) * 100) / 100,
-      marketUsd: Math.round((Number(s.leg2.marketUsd) || 0) * 100) / 100,
-      img: item2?.img || ''
-    };
+    const s1Row = this.enrichTrackedRow(
+      {
+        name: s.leg1.name,
+        qty: c1.q1,
+        marketUsd: Math.round((Number(s.leg1.marketUsd) || 0) * 100) / 100,
+        steamUsd: Math.round((Number(s.leg1.steamUsd) || 0) * 100) / 100,
+        img: item1?.img || ''
+      },
+      item1
+    );
+    const s2Row = this.enrichTrackedRow(
+      {
+        name: s.leg2.name,
+        qty: c1.q2,
+        steamUsd: Math.round((Number(s.leg2.steamUsd) || 0) * 100) / 100,
+        marketUsd: Math.round((Number(s.leg2.marketUsd) || 0) * 100) / 100,
+        img: item2?.img || ''
+      },
+      item2
+    );
 
     this.cycles.unshift({
       id: `cyc-${Date.now()}`,
@@ -430,8 +483,8 @@ class SpreadApp {
       item2Name: s.leg2.name,
       item2Img: item2?.img || '',
       qty2: c1.q2,
-      basketLeg1: null,
-      basketLeg2: null,
+      basketLeg1: [s1Row],
+      basketLeg2: [s2Row],
       deskSnapshot: {
         savedAt: nowIso,
         exactPrices: true,
@@ -444,6 +497,12 @@ class SpreadApp {
         steamCustomFeePct: s.steamCustomFeePct,
         useBuyOrderForLeg2: Boolean(s.useBuyOrderForLeg2),
         isBasket: false,
+        savedCurrency: s.currency,
+        savedFxRates: fxSnap,
+        totalSpent1Usd: Math.round((c1.spentM1 || 0) * 100) / 100,
+        totalSteamNetUsd: Math.round((c1.steamAfterLeg1 || 0) * 100) / 100,
+        leftoverCashUsd: Math.round((c1.cashLeftAfterLeg1 || 0) * 100) / 100,
+        leftoverSteamUsd: Math.round((c1.steamWallet || 0) * 100) / 100,
         leg1: [s1Row],
         leg2: [s2Row]
       },
@@ -461,27 +520,41 @@ class SpreadApp {
 
     this.saveCycles();
     this.switchTab('tracker');
-    this.toast(tr ? 'Döngü Faz 1 (Gün 0–7) kayıt anı fiyatlarıyla takibe alındı.' : 'Cycle tracked (Phase 1 • Day 0–7) with exact price snapshot.');
+    this.toast(tr ? 'Döngü Faz 1 (Gün 0–7) aktif fiyatlarıyla takibe alındı.' : 'Cycle tracked (Phase 1 • Day 0–7) with exact active prices.');
   }
 
   createTrackedBasketCycle(plan) {
     if (!plan || !plan.leg1Lines?.length || !plan.leg2Lines?.length) return;
     const s = this.settings;
     const nowIso = new Date().toISOString();
-    const b1 = plan.leg1Lines.map((l) => ({
-      name: l.item.n,
-      qty: l.qty,
-      marketUsd: Math.round((Number(l.unitBuyUsd) || 0) * 100) / 100,
-      steamUsd: Math.round((Number(l.unitSteamUsd) || 0) * 100) / 100,
-      img: l.item.img || ''
-    }));
-    const b2 = plan.leg2Lines.map((l) => ({
-      name: l.item.n,
-      qty: l.qty,
-      steamUsd: Math.round((Number(l.unitSteamUsd) || 0) * 100) / 100,
-      marketUsd: Math.round((Number(l.unitSellUsd) || 0) * 100) / 100,
-      img: l.item.img || ''
-    }));
+    const fxSnap = this.captureActiveFx();
+    const capUsd = Math.round((Number(plan.capitalUsd) || Number(s.capitalUsd) || 0) * 100) / 100;
+    const b1 = plan.leg1Lines.map((l) => {
+      const found = this.findItemByName(l.item.n) || l.item;
+      return this.enrichTrackedRow(
+        {
+          name: l.item.n,
+          qty: l.qty,
+          marketUsd: Math.round((Number(l.unitBuyUsd) || 0) * 100) / 100,
+          steamUsd: Math.round((Number(l.unitSteamUsd) || 0) * 100) / 100,
+          img: l.item.img || found?.img || ''
+        },
+        found
+      );
+    });
+    const b2 = plan.leg2Lines.map((l) => {
+      const found = this.findItemByName(l.item.n) || l.item;
+      return this.enrichTrackedRow(
+        {
+          name: l.item.n,
+          qty: l.qty,
+          steamUsd: Math.round((Number(l.unitSteamUsd) || 0) * 100) / 100,
+          marketUsd: Math.round((Number(l.unitSellUsd) || 0) * 100) / 100,
+          img: l.item.img || found?.img || ''
+        },
+        found
+      );
+    });
     const l1Summary = b1.map((l) => `${l.qty}x ${l.name}`).join(' + ');
     const l2Summary = b2.map((l) => `${l.qty}x ${l.name}`).join(' + ');
     const tr = isTr();
@@ -489,7 +562,7 @@ class SpreadApp {
     this.cycles.unshift({
       id: `cyc-basket-${Date.now()}`,
       marketplace: s.marketplace,
-      capitalUsd: Math.round(s.capitalUsd * 100) / 100,
+      capitalUsd: capUsd,
       item1Name: plan.k1 === 1 ? b1[0].name : `${tr ? 'Sepet' : 'Basket'} (${plan.k1}): ${l1Summary}`,
       item1Img: b1[0]?.img || '',
       qty1: plan.totalQ1,
@@ -502,7 +575,7 @@ class SpreadApp {
         savedAt: nowIso,
         exactPrices: true,
         marketplace: s.marketplace,
-        capitalUsd: Math.round(s.capitalUsd * 100) / 100,
+        capitalUsd: capUsd,
         buyFeePct: s.buyFeePct,
         sellFeePct: s.sellFeePct,
         withdrawFeePct: s.withdrawFeePct,
@@ -510,10 +583,16 @@ class SpreadApp {
         steamCustomFeePct: s.steamCustomFeePct,
         useBuyOrderForLeg2: Boolean(s.useBuyOrderForLeg2),
         isBasket: true,
+        savedCurrency: s.currency,
+        savedFxRates: fxSnap,
+        totalSpent1Usd: Math.round((Number(plan.entryCostUsd || plan.totalSpentUsd) || 0) * 100) / 100,
+        totalSteamNetUsd: Math.round((Number(plan.totalNetSteamUsd) || 0) * 100) / 100,
+        leftoverCashUsd: Math.round((Number(plan.idleCashUsd) || 0) * 100) / 100,
+        leftoverSteamUsd: Math.round((Number(plan.leftoverSteamUsd) || 0) * 100) / 100,
         leg1: b1,
         leg2: b2
       },
-      expectedEndUsd: Math.round((s.capitalUsd + plan.cashOnlyProfitUsd) * 100) / 100,
+      expectedEndUsd: Math.round((capUsd + plan.cashOnlyProfitUsd) * 100) / 100,
       expectedProfitUsd: Math.round(plan.cashOnlyProfitUsd * 100) / 100,
       expectedRoiPct: Math.round(plan.cashOnlyRoiPct * 100) / 100,
       actualEndUsd: null,
@@ -531,8 +610,8 @@ class SpreadApp {
     this.switchTab('tracker');
     this.toast(
       tr
-        ? `Akıllı Sepet (${plan.k1} Al → ${plan.k2} Sat) kayıt anı fiyatlarıyla Faz 1 olarak takibe alındı.`
-        : `Smart Basket (${plan.k1} Buy → ${plan.k2} Sell) added to Tracker with exact price snapshot.`
+        ? `Akıllı Sepet (${plan.k1} Al → ${plan.k2} Sat) aktif fiyatlarıyla Faz 1 olarak takibe alındı.`
+        : `Smart Basket (${plan.k1} Buy → ${plan.k2} Sell) added to Tracker with exact active prices.`
     );
   }
 
@@ -671,18 +750,68 @@ class SpreadApp {
     const kw = this.findItemByName('Kilowatt Case');
     const awp = this.findItemByName('AWP | Asiimov (Field-Tested)');
     const tr = isTr();
+    const fxSnap = this.captureActiveFx();
+    const d1Iso = new Date(now - 134 * hour).toISOString();
+    const d2Iso = new Date(now - 256 * hour).toISOString();
+    const revRow = {
+      name: rev?.n || 'Revolution Case',
+      qty: 350,
+      marketUsd: Math.round((Number(rev?.cf) || 0.56) * 100) / 100,
+      steamUsd: Math.round((Number(rev?.s) || 0.82) * 100) / 100,
+      img: rev?.img || ''
+    };
+    const redRow = {
+      name: red?.n || 'AK-47 | Redline (Field-Tested)',
+      qty: 11,
+      steamUsd: Math.round((Number(red?.s) || 22.4) * 100) / 100,
+      marketUsd: Math.round((Number(red?.cf) || 20.1) * 100) / 100,
+      img: red?.img || ''
+    };
+    const kwRow = {
+      name: kw?.n || 'Kilowatt Case',
+      qty: 420,
+      marketUsd: Math.round((Number(kw?.cf) || 0.82) * 100) / 100,
+      steamUsd: Math.round((Number(kw?.s) || 1.18) * 100) / 100,
+      img: kw?.img || ''
+    };
+    const awpRow = {
+      name: awp?.n || 'AWP | Asiimov (Field-Tested)',
+      qty: 4,
+      steamUsd: Math.round((Number(awp?.s) || 108.5) * 100) / 100,
+      marketUsd: Math.round((Number(awp?.cf) || 98.2) * 100) / 100,
+      img: awp?.img || ''
+    };
 
     this.cycles = [
       {
         id: `cyc-demo-${Date.now()}-1`,
         marketplace: 'CSFLOAT',
         capitalUsd: 200,
-        item1Name: rev?.n || 'Revolution Case',
-        item1Img: rev?.img || '',
-        qty1: 350,
-        item2Name: red?.n || 'AK-47 | Redline (Field-Tested)',
-        item2Img: red?.img || '',
-        qty2: 11,
+        item1Name: revRow.name,
+        item1Img: revRow.img,
+        qty1: revRow.qty,
+        item2Name: redRow.name,
+        item2Img: redRow.img,
+        qty2: redRow.qty,
+        basketLeg1: [revRow],
+        basketLeg2: [redRow],
+        deskSnapshot: {
+          savedAt: d1Iso,
+          exactPrices: true,
+          marketplace: 'CSFLOAT',
+          capitalUsd: 200,
+          buyFeePct: 0,
+          sellFeePct: 2,
+          withdrawFeePct: 0,
+          steamFeeMode: 'EXACT_VALVE',
+          steamCustomFeePct: 13.04,
+          useBuyOrderForLeg2: false,
+          isBasket: false,
+          savedCurrency: this.settings.currency,
+          savedFxRates: fxSnap,
+          leg1: [revRow],
+          leg2: [redRow]
+        },
         expectedEndUsd: 244.8,
         expectedProfitUsd: 44.8,
         expectedRoiPct: 22.4,
@@ -690,20 +819,39 @@ class SpreadApp {
         actualProfitUsd: null,
         note: tr ? 'Örnek aktif Faz 1 döngüsü' : 'Sample active Phase 1 cycle',
         phase: 1,
-        phaseStartedAt: new Date(now - 134 * hour).toISOString(),
-        cycleStartedAt: new Date(now - 134 * hour).toISOString(),
+        phaseStartedAt: d1Iso,
+        cycleStartedAt: d1Iso,
         completedAt: null
       },
       {
         id: `cyc-demo-${Date.now()}-2`,
         marketplace: 'CSFLOAT',
         capitalUsd: 350,
-        item1Name: kw?.n || 'Kilowatt Case',
-        item1Img: kw?.img || '',
-        qty1: 420,
-        item2Name: awp?.n || 'AWP | Asiimov (Field-Tested)',
-        item2Img: awp?.img || '',
-        qty2: 4,
+        item1Name: kwRow.name,
+        item1Img: kwRow.img,
+        qty1: kwRow.qty,
+        item2Name: awpRow.name,
+        item2Img: awpRow.img,
+        qty2: awpRow.qty,
+        basketLeg1: [kwRow],
+        basketLeg2: [awpRow],
+        deskSnapshot: {
+          savedAt: d2Iso,
+          exactPrices: true,
+          marketplace: 'CSFLOAT',
+          capitalUsd: 350,
+          buyFeePct: 0,
+          sellFeePct: 2,
+          withdrawFeePct: 0,
+          steamFeeMode: 'EXACT_VALVE',
+          steamCustomFeePct: 13.04,
+          useBuyOrderForLeg2: false,
+          isBasket: false,
+          savedCurrency: this.settings.currency,
+          savedFxRates: fxSnap,
+          leg1: [kwRow],
+          leg2: [awpRow]
+        },
         expectedEndUsd: 432.5,
         expectedProfitUsd: 82.5,
         expectedRoiPct: 23.57,
@@ -712,7 +860,7 @@ class SpreadApp {
         note: tr ? 'Örnek aktif Faz 2 dönüş döngüsü' : 'Sample active Phase 2 cashout cycle',
         phase: 2,
         phaseStartedAt: new Date(now - 88 * hour).toISOString(),
-        cycleStartedAt: new Date(now - 256 * hour).toISOString(),
+        cycleStartedAt: d2Iso,
         completedAt: null
       }
     ];
@@ -942,12 +1090,11 @@ class SpreadApp {
       this.toast(isTr() ? `Steam kesinti modu: ${labels[next]}` : `Steam fee mode: ${labels[next]}`);
     });
 
-    // Theme toggle (Always Dark by default; Light ONLY when explicitly chosen by user)
+    // Theme toggle (Always Dark by default regardless of OS Light Mode; Light ONLY when explicitly clicked)
     document.getElementById('themeToggleBtn')?.addEventListener('click', () => {
       const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
       const next = current === 'light' ? 'dark' : 'light';
-      document.documentElement.setAttribute('data-theme', next);
-      document.documentElement.style.colorScheme = next;
+      this.applyThemeToDocument(next);
       Vault.saveTheme(next);
       this.views.calculator?.render();
     });
@@ -1141,6 +1288,9 @@ class SpreadApp {
   }
 
   async boot() {
+    // Enforce Dark default unless user explicitly toggled Light Mode
+    this.applyThemeToDocument(Vault.loadTheme());
+
     // 0. Language resolution: ?lang > localStorage > navigator (TR -> tr, others -> en)
     const initialLang = detectInitialLanguage();
     setLang(initialLang, false);

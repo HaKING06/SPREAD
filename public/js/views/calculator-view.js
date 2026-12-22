@@ -2819,7 +2819,8 @@ export function initCalculatorView(app) {
                   onClick: () => {
                     const removedName = rawArr[idx]?.name || '';
                     rawArr.splice(idx, 1);
-                    const rebOpts = getEvalOpts();
+                    const beforeTotQ = rawArr.reduce((a, x) => a + (Number(x.qty) || 0), 0);
+                    const rebOpts = { ...getEvalOpts(), fillRemainingBudget: true };
                     if (legNum === 1) {
                       s.activeBasket.leg1 = rebalanceBasketLeg(
                         s.activeBasket.leg1,
@@ -2874,8 +2875,8 @@ export function initCalculatorView(app) {
                     const totQ = targetArr.reduce((a, x) => a + (Number(x.qty) || 0), 0);
                     app.toast(
                       tr
-                        ? `"${removedName}" çıkarıldı → kalan ${targetArr.length} eşya orantılı artırıldı (${totQ} adet). Aşağıdan yerine yeni eşya da ekleyebilirsin.`
-                        : `Removed "${removedName}" → remaining ${targetArr.length} item(s) scaled proportionally (${totQ} units). Pick a replacement below if desired.`
+                        ? `"${removedName}" çıkarıldı → kalan ${targetArr.length} eşya orantılı artırıldı (${beforeTotQ} → ${totQ} adet). Aşağıdan yerine yeni eşya da ekleyebilirsin.`
+                        : `Removed "${removedName}" → remaining ${targetArr.length} item(s) scaled proportionally (${beforeTotQ} → ${totQ} units). Pick a replacement below if desired.`
                     );
                   }
                 },
@@ -3060,7 +3061,7 @@ export function initCalculatorView(app) {
                     } else {
                       s.activeBasket[key].push(newEntry);
                     }
-                    const rebOpts = getEvalOpts();
+                    const rebOpts = { ...getEvalOpts(), fillRemainingBudget: true };
                     if (legNum === 1) {
                       s.activeBasket.leg1 = rebalanceBasketLeg(s.activeBasket.leg1, s.activeBasket.leg2, 1, s.capitalUsd, rebOpts, (n) => app.findItemByName(n));
                       s.activeBasket.leg2 = rebalanceBasketLeg(s.activeBasket.leg1, s.activeBasket.leg2, 2, s.capitalUsd, rebOpts, (n) => app.findItemByName(n));
@@ -3135,16 +3136,24 @@ export function initCalculatorView(app) {
               className: 'btn btn-sm btn-ghost',
               title: tr ? 'Boşta kalan bütçe/Steam bakiyesini kalan eşyalara orantılı dağıt' : 'Proportionally scale quantities to use freed budget/Steam',
               onClick: () => {
-                const rebOpts = getEvalOpts();
+                const targetBefore = legNum === 1 ? s.activeBasket.leg1 : s.activeBasket.leg2;
+                const beforeTotQ = targetBefore.reduce((a, x) => a + (Number(x.qty) || 0), 0);
+                const rebOpts = { ...getEvalOpts(), fillRemainingBudget: true };
                 if (legNum === 1) {
                   s.activeBasket.leg1 = rebalanceBasketLeg(s.activeBasket.leg1, s.activeBasket.leg2, 1, s.capitalUsd, rebOpts, (n) => app.findItemByName(n));
                   s.activeBasket.leg2 = rebalanceBasketLeg(s.activeBasket.leg1, s.activeBasket.leg2, 2, s.capitalUsd, rebOpts, (n) => app.findItemByName(n));
                 } else {
                   s.activeBasket.leg2 = rebalanceBasketLeg(s.activeBasket.leg1, s.activeBasket.leg2, 2, s.capitalUsd, rebOpts, (n) => app.findItemByName(n));
                 }
+                const targetAfter = legNum === 1 ? s.activeBasket.leg1 : s.activeBasket.leg2;
+                const afterTotQ = targetAfter.reduce((a, x) => a + (Number(x.qty) || 0), 0);
                 app.saveSettings();
                 renderMetricsOnly(false, true);
-                app.toast(tr ? `${legNum}. adım adetleri orantılı olarak dengelendi.` : `Step ${legNum} quantities scaled proportionally.`);
+                app.toast(
+                  tr
+                    ? `${legNum}. adım adetleri orantılı dengelendi (${beforeTotQ} → ${afterTotQ} adet).`
+                    : `Step ${legNum} quantities balanced proportionally (${beforeTotQ} → ${afterTotQ} units).`
+                );
               }
             },
             t('split.rebalance')

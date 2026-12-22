@@ -67,8 +67,12 @@ function validateCycleBasketItems(arr) {
     };
     const mUsd = clampNumber(row.marketUsd, 0, 100000, 0);
     const sUsd = clampNumber(row.steamUsd, 0, 100000, 0);
+    const askUsd = clampNumber(row.liveAskUsd, 0, 100000, 0);
+    const lastUsd = clampNumber(row.liveLastSaleUsd, 0, 100000, 0);
     if (mUsd > 0) item.marketUsd = Math.round(mUsd * 100) / 100;
     if (sUsd > 0) item.steamUsd = Math.round(sUsd * 100) / 100;
+    if (askUsd > 0) item.liveAskUsd = Math.round(askUsd * 100) / 100;
+    if (lastUsd > 0) item.liveLastSaleUsd = Math.round(lastUsd * 100) / 100;
     out.push(item);
   }
   return out.length > 0 ? out : null;
@@ -84,6 +88,15 @@ function validateDeskSnapshot(raw) {
   const steamFeeMode = ['EXACT_VALVE', 'DIV_115', 'CUSTOM'].includes(raw.steamFeeMode)
     ? raw.steamFeeMode
     : 'EXACT_VALVE';
+  const savedCurrency = ['USD', 'TRY', 'CNY', 'EUR'].includes(raw.savedCurrency) ? raw.savedCurrency : 'USD';
+  const fxIn = raw.savedFxRates && typeof raw.savedFxRates === 'object' ? raw.savedFxRates : null;
+  const savedFxRates = fxIn
+    ? {
+      TRY: clampNumber(fxIn.TRY, 0.1, 10000, 0),
+      CNY: clampNumber(fxIn.CNY, 0.1, 1000, 0),
+      EUR: clampNumber(fxIn.EUR, 0.05, 100, 0)
+    }
+    : null;
   return {
     savedAt: Number.isFinite(savedTs) ? new Date(savedTs).toISOString() : new Date().toISOString(),
     exactPrices: raw.exactPrices !== false,
@@ -96,6 +109,12 @@ function validateDeskSnapshot(raw) {
     steamCustomFeePct: clampNumber(raw.steamCustomFeePct, 0, 50, 13.04),
     useBuyOrderForLeg2: Boolean(raw.useBuyOrderForLeg2),
     isBasket: Boolean(raw.isBasket || leg1.length > 1 || leg2.length > 1),
+    savedCurrency,
+    savedFxRates: savedFxRates && (savedFxRates.TRY > 0 || savedFxRates.EUR > 0 || savedFxRates.CNY > 0) ? savedFxRates : null,
+    totalSpent1Usd: clampNumber(raw.totalSpent1Usd, 0, 10000000, 0),
+    totalSteamNetUsd: clampNumber(raw.totalSteamNetUsd, 0, 10000000, 0),
+    leftoverCashUsd: clampNumber(raw.leftoverCashUsd, 0, 10000000, 0),
+    leftoverSteamUsd: clampNumber(raw.leftoverSteamUsd, 0, 10000000, 0),
     leg1,
     leg2
   };
@@ -212,7 +231,11 @@ export function validateCustomItem(raw) {
 export const Vault = {
   loadTheme() {
     try {
-      return localStorage.getItem(STORAGE_KEYS.THEME) === 'light' ? 'light' : 'dark';
+      const explicit = localStorage.getItem(STORAGE_KEYS.THEME_EXPLICIT) === '1';
+      if (explicit && localStorage.getItem(STORAGE_KEYS.THEME) === 'light') {
+        return 'light';
+      }
+      return 'dark';
     } catch {
       return 'dark';
     }
@@ -220,7 +243,9 @@ export const Vault = {
 
   saveTheme(theme) {
     try {
-      localStorage.setItem(STORAGE_KEYS.THEME, theme === 'light' ? 'light' : 'dark');
+      const next = theme === 'light' ? 'light' : 'dark';
+      localStorage.setItem(STORAGE_KEYS.THEME, next);
+      localStorage.setItem(STORAGE_KEYS.THEME_EXPLICIT, '1');
     } catch {
       // ignore storage quota errors
     }
@@ -380,8 +405,10 @@ export const Vault = {
       'Başlangıç (UTC)',
       '1. Yön Eşyası',
       '1. Yön Adet',
+      '1. Yön Kayıt Fiyatları (USD)',
       '2. Yön Eşyası',
       '2. Yön Adet',
+      '2. Yön Kayıt Fiyatları (USD)',
       'Başlangıç Sermayesi (USD)',
       'Beklenen Son (USD)',
       'Beklenen Kâr (USD)',
@@ -393,6 +420,20 @@ export const Vault = {
 
     const phaseLabel = (p) => (p === 1 ? 'Faz 1 (0-7G)' : p === 2 ? 'Faz 2 (7-14G)' : 'Tamamlandı');
 
+    const fmtLegPrices = (arr, isLeg1) =>
+      Array.isArray(arr) && arr.length
+        ? arr
+          .map((x) => {
+            const m = Number(x.marketUsd) || 0;
+            const st = Number(x.steamUsd) || 0;
+            if (!m && !st) return `${x.qty}x ${x.name}`;
+            return isLeg1
+              ? `${x.qty}x ${x.name} ($${m.toFixed(2)} -> Steam $${st.toFixed(2)})`
+              : `${x.qty}x ${x.name} (Steam $${st.toFixed(2)} -> $${m.toFixed(2)})`;
+          })
+          .join(' | ')
+        : '';
+
     const rows = (cycles || []).map((c) => [
       c.id,
       c.marketplace,
@@ -400,8 +441,10 @@ export const Vault = {
       c.cycleStartedAt,
       c.item1Name,
       c.qty1,
+      fmtLegPrices(c.deskSnapshot?.leg1 || c.basketLeg1, true),
       c.item2Name,
       c.qty2,
+      fmtLegPrices(c.deskSnapshot?.leg2 || c.basketLeg2, false),
       c.capitalUsd.toFixed(2),
       c.expectedEndUsd.toFixed(2),
       c.expectedProfitUsd.toFixed(2),

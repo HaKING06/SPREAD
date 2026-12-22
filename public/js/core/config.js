@@ -40,6 +40,7 @@ export const STEAM_IMG_PREFIX = 'https://community.akamai.steamstatic.com/econom
 
 export const STORAGE_KEYS = {
   THEME: 'spread_haking_tr_v1_theme',
+  THEME_EXPLICIT: 'spread_haking_tr_v2_theme_explicit',
   SETTINGS: 'spread_haking_tr_v1_settings',
   CYCLES: 'spread_haking_tr_v1_cycles',
   CUSTOM_ITEMS: 'spread_haking_tr_v1_custom_items',
