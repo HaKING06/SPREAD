@@ -2456,18 +2456,16 @@ export function runMonteCarloSimulation({
 }
 
 /**
- * SPREAD Agent V7 — Auto-Rebalancer for Active Multi-Item Desk Baskets!
- * When the user removes (e.g. 3 -> 2 skins) or adds a skin on the desk, automatically
- * redistributes the freed Steam Wallet (Leg 2) or cash budget (Leg 1) across the remaining items
- * using Almgren-Chriss marginal-utility integer allocation!
+ * SPREAD Agent V14 — Proportional Auto-Rebalancer for Active Multi-Item Desk Baskets!
+ * When the user removes or adds a skin on the Trade Desk, scales the remaining items
+ * PROPORTIONALLY according to their current spend shares to fill the freed budget (Leg 1)
+ * or freed Steam Wallet (Leg 2), strictly respecting real liquidity capacity and zero budget/Steam overrun!
  */
 export function rebalanceBasketLeg(leg1Lines, leg2Lines, targetLegNum, capitalUsd, opts, findItemFn) {
   const cap = Math.max(1, Number(capitalUsd) || 200);
-  const isCSFloat = opts.marketplace !== 'YOUPIN';
 
   if (targetLegNum === 2) {
     if (!Array.isArray(leg2Lines) || leg2Lines.length === 0) return leg2Lines;
-    // Compute total exact Net Steam available from Leg 1
     let totalSteamUsd = 0;
     for (const l1 of leg1Lines || []) {
       const q = Math.max(0, Math.floor(Number(l1.qty) || 0));
@@ -2476,45 +2474,293 @@ export function rebalanceBasketLeg(leg1Lines, leg2Lines, targetLegNum, capitalUs
     }
     if (totalSteamUsd <= 0) return leg2Lines;
 
-    // Wrap current Leg 2 desk lines into subset format preserving user's exact edited prices!
-    const subset = leg2Lines.map((line) => {
+    const k = leg2Lines.length;
+    const meta = leg2Lines.map((line) => {
       const catalogItem = typeof findItemFn === 'function' ? findItemFn(line.name) : null;
       const synthItem = catalogItem || { n: line.name, s: line.steamUsd, cf: line.marketUsd, yp: line.marketUsd, q: 120, v7: 15, v30: 60, mv: 60 };
-      const vel = computeVelocityProfile(synthItem, opts.marketplace, 2);
-      const netSell = calcNetSellUsd(line.marketUsd, opts.sellFeePct, opts.withdrawFeePct);
-      const m2 = line.steamUsd > 0 ? netSell / line.steamUsd : 0;
-      return {
-        item: synthItem,
-        qty: Number(synthItem.q) || 120,
-        vel,
-        m: {
-          steamUsd: line.steamUsd,
-          marketSellUsd: line.marketUsd,
-          netSell,
-          m2,
-          leg2LossPct: (1 - m2) * 100
-        },
-        origLine: line
-      };
+      const capLimit = Math.max(0, getSaleCapacity(synthItem, opts.marketplace, 2).qty);
+      const steamUsd = Math.max(0.01, Number(line.steamUsd) || 0.01);
+      const netSell = calcNetSellUsd(Number(line.marketUsd) || 0, opts.sellFeePct, opts.withdrawFeePct);
+      const m2 = steamUsd > 0 ? netSell / steamUsd : 0;
+      const prevSpend = Math.max(0, Math.floor(Number(line.qty) || 0)) * steamUsd;
+      return { line, steamUsd, capLimit, m2, prevSpend };
     });
 
-    const alloc = allocateSteamAcrossSubset(subset, totalSteamUsd, opts, cap, true);
-    const quantities = new Map((alloc?.lines || []).map(({ item, qty }) => [item.n.toLowerCase(), qty]));
-    return leg2Lines.map((line) => ({ ...line, qty: quantities.get(line.name.toLowerCase()) || 0 }));
+    const sumPrev = meta.reduce((acc, x) => acc + x.prevSpend, 0);
+    const shares = meta.map((x) => (sumPrev > 0 ? x.prevSpend / sumPrev : 1 / k));
+
+    // Phase 1: Scale proportionally to each remaining item's target share of totalSteamUsd
+    const qtys = meta.map((x, i) => {
+      if (x.capLimit <= 0 || x.steamUsd > totalSteamUsd + 1e-8) return 0;
+      return Math.min(x.capLimit, Math.floor((totalSteamUsd * shares[i] + 1e-8) / x.steamUsd));
+    });
+
+    let usedSteam = meta.reduce((acc, x, i) => acc + qtys[i] * x.steamUsd, 0);
+
+    // Ensure every affordable item gets at least 1 unit if space allows
+    for (let i = 0; i < k; i++) {
+      if (qtys[i] === 0 && meta[i].capLimit >= 1 && usedSteam + meta[i].steamUsd <= totalSteamUsd + 1e-8) {
+        qtys[i] = 1;
+        usedSteam += meta[i].steamUsd;
+      }
+    }
+
+    // Safety trim if floating-point rounding ever exceeded totalSteamUsd
+    while (usedSteam > totalSteamUsd + 1e-8) {
+      let dropIdx = -1;
+      let maxOver = -Infinity;
+      for (let i = 0; i < k; i++) {
+        if (qtys[i] <= 0) continue;
+        const over = (qtys[i] * meta[i].steamUsd) / totalSteamUsd - shares[i];
+        if (over > maxOver) {
+          maxOver = over;
+          dropIdx = i;
+        }
+      }
+      if (dropIdx < 0) break;
+      qtys[dropIdx] -= 1;
+      usedSteam -= meta[dropIdx].steamUsd;
+    }
+
+    // Phase 2: Proportional remainder fill until no remaining item can take another unit within capacity & Steam wallet
+    const maxIter = meta.reduce((acc, x) => acc + x.capLimit, 0) + 16;
+    for (let iter = 0; iter < maxIter; iter++) {
+      const rem = totalSteamUsd - usedSteam;
+      let bestIdx = -1;
+      let bestDeficit = Infinity;
+      let bestM2 = -Infinity;
+      for (let i = 0; i < k; i++) {
+        if (qtys[i] >= meta[i].capLimit) continue;
+        if (meta[i].steamUsd > rem + 1e-8) continue;
+        const nextShare = ((qtys[i] + 1) * meta[i].steamUsd) / totalSteamUsd;
+        const deficit = nextShare - shares[i];
+        if (deficit < bestDeficit - 1e-6 || (Math.abs(deficit - bestDeficit) <= 1e-6 && meta[i].m2 > bestM2)) {
+          bestDeficit = deficit;
+          bestM2 = meta[i].m2;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx < 0) break;
+      qtys[bestIdx] += 1;
+      usedSteam += meta[bestIdx].steamUsd;
+    }
+
+    return leg2Lines.map((line, i) => ({ ...line, qty: qtys[i] }));
   }
 
+  // Leg 1: Proportional cash budget scaling with exact slippage reserve guard
   if (!Array.isArray(leg1Lines) || leg1Lines.length === 0) return leg1Lines;
-  const subset = leg1Lines.map((line) => {
-    const item = findItemFn?.(line.name) || { n: line.name };
-    const effBuy = calcEffectiveBuyUsd(line.marketUsd, opts.buyFeePct);
-    const netSteam = calcNetSteamUsd(line.steamUsd, opts.steamFeeMode, opts.steamCustomFeePct);
-    return {
-      item, qty: Number(item.q) || 0, vel: computeVelocityProfile(item, opts.marketplace, 1),
-      m: { effBuy, leg1ProfitPct: effBuy > 0 ? 100 * (netSteam / effBuy - 1) : -100 }
-    };
+  const k = leg1Lines.length;
+  const meta = leg1Lines.map((line) => {
+    const found = typeof findItemFn === 'function' ? findItemFn(line.name) : null;
+    const item = found || { n: line.name, q: 120, v7: 25, v30: 100, mv: 100 };
+    const effBuy = Math.max(0.01, calcEffectiveBuyUsd(Number(line.marketUsd) || 0.01, opts.buyFeePct));
+    const netSteam = calcNetSteamUsd(Number(line.steamUsd) || 0, opts.steamFeeMode, opts.steamCustomFeePct);
+    const leg1ProfitPct = effBuy > 0 ? 100 * (netSteam / effBuy - 1) : -100;
+    const depth = Number(item.q) || 0;
+    const saleCap = Math.max(1, getSaleCapacity(item, opts.marketplace, 1).qty);
+    const prevQty = Math.max(0, Math.floor(Number(line.qty) || 0));
+    const capLimit = Math.min(950, saleCap);
+    const prevSpend = Math.min(prevQty, capLimit) * effBuy;
+    return { line, effBuy, leg1ProfitPct, depth, capLimit, prevSpend };
   });
-  const allocation = allocateEntrySubset(subset, cap, opts, 200, Infinity, true);
-  return leg1Lines.map((line, i) => ({ ...line, qty: allocation[i].qty }));
+
+  const lineTotalCost = (i, q) => {
+    if (q <= 0) return 0;
+    const spent = q * meta[i].effBuy;
+    return spent + slipCost(spent, q, meta[i].depth, 1.8);
+  };
+
+  const sumPrev = meta.reduce((acc, x) => acc + x.prevSpend, 0);
+  const shares = meta.map((x) => (sumPrev > 0 ? x.prevSpend / sumPrev : 1 / k));
+
+  // Phase 1: Proportional target quantities per remaining item
+  const qtys = meta.map((x, i) => {
+    const targetUsd = cap * shares[i];
+    let q = Math.min(x.capLimit, Math.floor((targetUsd + 1e-8) / x.effBuy));
+    while (q > 0 && lineTotalCost(i, q) > targetUsd + 1e-8) q -= 1;
+    return Math.max(0, q);
+  });
+
+  let usedCash = meta.reduce((acc, _, i) => acc + lineTotalCost(i, qtys[i]), 0);
+
+  // Trim if combined slippage pushed total slightly over cap
+  while (usedCash > cap + 1e-8) {
+    let dropIdx = -1;
+    let maxOver = -Infinity;
+    for (let i = 0; i < k; i++) {
+      if (qtys[i] <= 0) continue;
+      const over = lineTotalCost(i, qtys[i]) / cap - shares[i];
+      if (over > maxOver) {
+        maxOver = over;
+        dropIdx = i;
+      }
+    }
+    if (dropIdx < 0) break;
+    const before = lineTotalCost(dropIdx, qtys[dropIdx]);
+    qtys[dropIdx] -= 1;
+    usedCash -= before - lineTotalCost(dropIdx, qtys[dropIdx]);
+  }
+
+  // Ensure every affordable item gets at least 1 unit
+  for (let i = 0; i < k; i++) {
+    if (qtys[i] === 0 && meta[i].capLimit >= 1) {
+      const c1 = lineTotalCost(i, 1);
+      if (usedCash + c1 <= cap + 1e-8) {
+        qtys[i] = 1;
+        usedCash += c1;
+      }
+    }
+  }
+
+  // Phase 2: Proportional remainder fill up to budget / liquidity ceiling
+  const maxIter = Math.min(2000, meta.reduce((acc, x) => acc + x.capLimit, 0) + 16);
+  for (let iter = 0; iter < maxIter; iter++) {
+    const rem = cap - usedCash;
+    let bestIdx = -1;
+    let bestDeficit = Infinity;
+    let bestPct = -Infinity;
+    let bestDelta = 0;
+    for (let i = 0; i < k; i++) {
+      if (qtys[i] >= meta[i].capLimit) continue;
+      const curCost = lineTotalCost(i, qtys[i]);
+      const nextCost = lineTotalCost(i, qtys[i] + 1);
+      const delta = nextCost - curCost;
+      if (delta > rem + 1e-8) continue;
+      const deficit = nextCost / cap - shares[i];
+      if (deficit < bestDeficit - 1e-6 || (Math.abs(deficit - bestDeficit) <= 1e-6 && meta[i].leg1ProfitPct > bestPct)) {
+        bestDeficit = deficit;
+        bestPct = meta[i].leg1ProfitPct;
+        bestIdx = i;
+        bestDelta = delta;
+      }
+    }
+    if (bestIdx < 0) break;
+    qtys[bestIdx] += 1;
+    usedCash += bestDelta;
+  }
+
+  return leg1Lines.map((line, i) => ({ ...line, qty: qtys[i] }));
+}
+
+/**
+ * SPREAD Agent V14 — Smart Replacement / Addition Suggester for Active Desk Baskets!
+ * Recommends the top 4 liquid, high-margin replacement skins/cases for either Step 1 or Step 2,
+ * strictly excluding items already on the desk AND any item the user just removed.
+ */
+export function suggestDeskReplacementItems(items, leg1Lines, leg2Lines, targetLegNum, capitalUsd, opts, excludeNames = []) {
+  if (!Array.isArray(items) || !items.length) return [];
+  const cap = Math.max(1, Number(capitalUsd) || 200);
+  const isCSFloat = opts.marketplace !== 'YOUPIN';
+
+  const blockedKeys = new Set();
+  for (const row of [...(leg1Lines || []), ...(leg2Lines || [])]) {
+    if (row?.name) blockedKeys.add(String(row.name).trim().toLowerCase());
+  }
+  for (const name of excludeNames || []) {
+    if (name) blockedKeys.add(String(name).trim().toLowerCase());
+  }
+
+  let totalSteamEarned1 = 0;
+  let currentLeg1Spent = 0;
+  for (const l1 of leg1Lines || []) {
+    const q = Math.max(0, Math.floor(Number(l1.qty) || 0));
+    currentLeg1Spent += q * calcEffectiveBuyUsd(Number(l1.marketUsd) || 0, opts.buyFeePct);
+    totalSteamEarned1 += q * calcNetSteamUsd(Number(l1.steamUsd) || 0, opts.steamFeeMode, opts.steamCustomFeePct);
+  }
+  let currentLeg2Spent = 0;
+  for (const l2 of leg2Lines || []) {
+    currentLeg2Spent += Math.max(0, Math.floor(Number(l2.qty) || 0)) * (Number(l2.steamUsd) || 0);
+  }
+
+  const basisUsd = targetLegNum === 1 ? cap : Math.max(totalSteamEarned1, cap);
+  const freeUsd = targetLegNum === 1 ? Math.max(0, cap - currentLeg1Spent) : Math.max(0, totalSteamEarned1 - currentLeg2Spent);
+  const curCount = targetLegNum === 1 ? (leg1Lines?.length || 1) : (leg2Lines?.length || 1);
+  const targetSliceUsd = freeUsd >= Math.max(2, basisUsd * 0.14) ? freeUsd : basisUsd / Math.max(2, curCount + 1);
+  const minUnitUsd = targetLegNum === 1
+    ? (cap >= 400 ? 1.0 : cap >= 100 ? 0.25 : 0.08)
+    : (basisUsd >= 400 ? 4.0 : basisUsd >= 100 ? 1.0 : 0.35);
+
+  const scored = [];
+  for (const item of items) {
+    if (!item || item.sEst || item.st || item.sv || item.isGem || item.phPrem) continue;
+    const key = bookKey(item);
+    if (blockedKeys.has(key) || blockedKeys.has(String(item.n || '').trim().toLowerCase())) continue;
+    const qDepth = Number(item.q) || 0;
+    if (isCSFloat && qDepth < 15) continue;
+
+    const m = evaluateItemMetrics(item, opts);
+    if (!m.hasValidMarket || m.isSpiky || m.isAnomalySpread) continue;
+    const vel = computeVelocityProfile(item, opts.marketplace, targetLegNum);
+    if (vel.tier === 'D') continue;
+    if (item.c === 'Capsule' && (item.v7 || 0) < 25 && (item.st7 || 0) < 25) continue;
+
+    const saleCap = getSaleCapacity(item, opts.marketplace, targetLegNum);
+    if (saleCap.qty <= 0) continue;
+
+    if (targetLegNum === 1) {
+      if (!m.canRecommendSteamSale) continue;
+      if (m.leg1ProfitPct < 8 || m.leg1ProfitPct > 55) continue;
+      if (m.effBuy < minUnitUsd || m.effBuy > Math.max(targetSliceUsd, cap * 0.65)) continue;
+      const qty = Math.max(1, Math.min(saleCap.qty, Math.floor(targetSliceUsd / m.effBuy)));
+      const fitCostUsd = qty * m.effBuy;
+      const tierBonus = vel.tier === 'A' ? 12 : vel.tier === 'B' ? 6 : 0;
+      const verifiedBonus = m.hasExactRecentSteamSale ? 5 : 0;
+      const utilBonus = Math.min(8, (fitCostUsd / Math.max(1, targetSliceUsd)) * 8);
+      const score = m.leg1ProfitPct + tierBonus + verifiedBonus + utilBonus;
+      scored.push({
+        item,
+        m,
+        vel,
+        score,
+        suggestedQty: qty,
+        unitBuyUsd: cents(m.marketBuyUsd),
+        unitSteamUsd: cents(m.steamSellUsd || m.steamUsd),
+        unitSellUsd: cents(m.marketSellUsd),
+        spreadPct: Math.round(m.leg1ProfitPct * 100) / 100,
+        fitCostUsd: cents(fitCostUsd),
+        category: item.c || 'Skin'
+      });
+    } else {
+      if (vel.tier !== 'A' && vel.tier !== 'B') continue;
+      if (vel.bidAskPct > 0 && vel.bidAskPct < (isCSFloat ? 86 : 88)) continue;
+      if (m.leg2LossPct < 1.0 || m.leg2LossPct > 15.5) continue;
+      if (m.steamUsd < minUnitUsd || m.steamUsd > Math.max(targetSliceUsd, basisUsd * 0.7)) continue;
+      if (isRareTradeItem(item) && (basisUsd < 900 || saleCap.daily < 1)) continue;
+      const qty = Math.max(1, Math.min(saleCap.qty, Math.floor(targetSliceUsd / m.steamUsd)));
+      const fitCostUsd = qty * m.steamUsd;
+      const tierBonus = vel.tier === 'A' ? 4.5 : 1.5;
+      const utilBonus = Math.min(3.5, (fitCostUsd / Math.max(1, targetSliceUsd)) * 3.5);
+      const score = -m.leg2LossPct + tierBonus + utilBonus + (vel.bidAskPct >= 92 ? 1.5 : 0);
+      scored.push({
+        item,
+        m,
+        vel,
+        score,
+        suggestedQty: qty,
+        unitBuyUsd: cents(m.marketBuyUsd),
+        unitSteamUsd: cents(m.steamUsd),
+        unitSellUsd: cents(m.marketSellUsd),
+        spreadPct: Math.round(m.leg2LossPct * 100) / 100,
+        fitCostUsd: cents(fitCostUsd),
+        category: item.c || 'Skin'
+      });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+
+  // Pick top 4 diverse suggestions (max 2 per category so user sees varied choices!)
+  const picks = [];
+  const catCount = new Map();
+  for (const cand of scored) {
+    if (picks.length >= 4) break;
+    const c = catCount.get(cand.category) || 0;
+    if (c >= 2 && scored.length > 6) continue;
+    catCount.set(cand.category, c + 1);
+    picks.push(cand);
+  }
+  return picks;
 }
 
 /**

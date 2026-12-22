@@ -37,6 +37,7 @@ class SpreadApp {
     this.itemIndex = new Map();
     this.activeTab = 'calculator';
     this.dirtyTabs = new Set(['calculator', 'scanner', 'tracker', 'academy', 'about']);
+    this.inspectedCycle = null;
     this.latestMetrics = null;
 
     this.views = {};
@@ -143,6 +144,7 @@ class SpreadApp {
   }
 
   applyItemToLeg(item, legNum, opts = {}) {
+    this.inspectedCycle = null;
     const s = this.settings;
     const m = evaluateItemMetrics(item, {
       marketplace: s.marketplace,
@@ -220,6 +222,7 @@ class SpreadApp {
   }
 
   applyPair(item1, item2, m1, m2, maxEntryQty) {
+    this.inspectedCycle = null;
     this.settings.activeBasket = null;
     this.settings.leg1 = {
       name: item1.n, maxEntryQty,
@@ -239,6 +242,7 @@ class SpreadApp {
 
   applyBasket(plan) {
     if (!plan || !plan.leg1Lines?.length || !plan.leg2Lines?.length) return;
+    this.inspectedCycle = null;
     const s = this.settings;
     s.activeBasket = {
       leg1: plan.leg1Lines.map((l) => ({
@@ -334,11 +338,15 @@ class SpreadApp {
       const b1 = s.activeBasket.leg1.map((l) => ({
         name: l.name,
         qty: l.qty,
+        marketUsd: Math.round((Number(l.marketUsd) || 0) * 100) / 100,
+        steamUsd: Math.round((Number(l.steamUsd) || 0) * 100) / 100,
         img: this.findItemByName(l.name)?.img || ''
       }));
       const b2 = s.activeBasket.leg2.map((l) => ({
         name: l.name,
         qty: l.qty,
+        steamUsd: Math.round((Number(l.steamUsd) || 0) * 100) / 100,
+        marketUsd: Math.round((Number(l.marketUsd) || 0) * 100) / 100,
         img: this.findItemByName(l.name)?.img || ''
       }));
       const l1Summary = b1.map((l) => `${l.qty}x ${l.name}`).join(' + ');
@@ -356,6 +364,21 @@ class SpreadApp {
         qty2: c1.q2,
         basketLeg1: b1,
         basketLeg2: b2,
+        deskSnapshot: {
+          savedAt: nowIso,
+          exactPrices: true,
+          marketplace: s.marketplace,
+          capitalUsd: Math.round(d.capitalUsd * 100) / 100,
+          buyFeePct: s.buyFeePct,
+          sellFeePct: s.sellFeePct,
+          withdrawFeePct: s.withdrawFeePct,
+          steamFeeMode: s.steamFeeMode,
+          steamCustomFeePct: s.steamCustomFeePct,
+          useBuyOrderForLeg2: Boolean(s.useBuyOrderForLeg2),
+          isBasket: true,
+          leg1: b1,
+          leg2: b2
+        },
         expectedEndUsd: Math.round(c1.endCashUsd * 100) / 100,
         expectedProfitUsd: Math.round(c1.cashOnlyProfitUsd * 100) / 100,
         expectedRoiPct: Math.round(c1.cashOnlyRoiPct * 100) / 100,
@@ -374,14 +397,28 @@ class SpreadApp {
       this.switchTab('tracker');
       this.toast(
         tr
-          ? `Masadaki çoklu sepet (${b1.length} Al → ${b2.length} Sat) takibe alındı.`
-          : `Desk basket (${b1.length} Buy → ${b2.length} Sell) added to Tracker.`
+          ? `Masadaki çoklu sepet (${b1.length} Al → ${b2.length} Sat) kayıt anı fiyatlarıyla takibe alındı.`
+          : `Desk basket (${b1.length} Buy → ${b2.length} Sell) tracked with exact price snapshot.`
       );
       return;
     }
 
     const item1 = this.findItemByName(s.leg1.name);
     const item2 = this.findItemByName(s.leg2.name);
+    const s1Row = {
+      name: s.leg1.name,
+      qty: c1.q1,
+      marketUsd: Math.round((Number(s.leg1.marketUsd) || 0) * 100) / 100,
+      steamUsd: Math.round((Number(s.leg1.steamUsd) || 0) * 100) / 100,
+      img: item1?.img || ''
+    };
+    const s2Row = {
+      name: s.leg2.name,
+      qty: c1.q2,
+      steamUsd: Math.round((Number(s.leg2.steamUsd) || 0) * 100) / 100,
+      marketUsd: Math.round((Number(s.leg2.marketUsd) || 0) * 100) / 100,
+      img: item2?.img || ''
+    };
 
     this.cycles.unshift({
       id: `cyc-${Date.now()}`,
@@ -395,6 +432,21 @@ class SpreadApp {
       qty2: c1.q2,
       basketLeg1: null,
       basketLeg2: null,
+      deskSnapshot: {
+        savedAt: nowIso,
+        exactPrices: true,
+        marketplace: s.marketplace,
+        capitalUsd: Math.round(d.capitalUsd * 100) / 100,
+        buyFeePct: s.buyFeePct,
+        sellFeePct: s.sellFeePct,
+        withdrawFeePct: s.withdrawFeePct,
+        steamFeeMode: s.steamFeeMode,
+        steamCustomFeePct: s.steamCustomFeePct,
+        useBuyOrderForLeg2: Boolean(s.useBuyOrderForLeg2),
+        isBasket: false,
+        leg1: [s1Row],
+        leg2: [s2Row]
+      },
       expectedEndUsd: Math.round(c1.endCashUsd * 100) / 100,
       expectedProfitUsd: Math.round(c1.cashOnlyProfitUsd * 100) / 100,
       expectedRoiPct: Math.round(c1.cashOnlyRoiPct * 100) / 100,
@@ -409,15 +461,27 @@ class SpreadApp {
 
     this.saveCycles();
     this.switchTab('tracker');
-    this.toast(tr ? 'Döngü Faz 1 (Gün 0–7) olarak takibe alındı.' : 'Cycle added to Tracker (Phase 1 • Day 0–7).');
+    this.toast(tr ? 'Döngü Faz 1 (Gün 0–7) kayıt anı fiyatlarıyla takibe alındı.' : 'Cycle tracked (Phase 1 • Day 0–7) with exact price snapshot.');
   }
 
   createTrackedBasketCycle(plan) {
     if (!plan || !plan.leg1Lines?.length || !plan.leg2Lines?.length) return;
     const s = this.settings;
     const nowIso = new Date().toISOString();
-    const b1 = plan.leg1Lines.map((l) => ({ name: l.item.n, qty: l.qty, img: l.item.img || '' }));
-    const b2 = plan.leg2Lines.map((l) => ({ name: l.item.n, qty: l.qty, img: l.item.img || '' }));
+    const b1 = plan.leg1Lines.map((l) => ({
+      name: l.item.n,
+      qty: l.qty,
+      marketUsd: Math.round((Number(l.unitBuyUsd) || 0) * 100) / 100,
+      steamUsd: Math.round((Number(l.unitSteamUsd) || 0) * 100) / 100,
+      img: l.item.img || ''
+    }));
+    const b2 = plan.leg2Lines.map((l) => ({
+      name: l.item.n,
+      qty: l.qty,
+      steamUsd: Math.round((Number(l.unitSteamUsd) || 0) * 100) / 100,
+      marketUsd: Math.round((Number(l.unitSellUsd) || 0) * 100) / 100,
+      img: l.item.img || ''
+    }));
     const l1Summary = b1.map((l) => `${l.qty}x ${l.name}`).join(' + ');
     const l2Summary = b2.map((l) => `${l.qty}x ${l.name}`).join(' + ');
     const tr = isTr();
@@ -434,6 +498,21 @@ class SpreadApp {
       qty2: plan.totalQ2,
       basketLeg1: b1,
       basketLeg2: b2,
+      deskSnapshot: {
+        savedAt: nowIso,
+        exactPrices: true,
+        marketplace: s.marketplace,
+        capitalUsd: Math.round(s.capitalUsd * 100) / 100,
+        buyFeePct: s.buyFeePct,
+        sellFeePct: s.sellFeePct,
+        withdrawFeePct: s.withdrawFeePct,
+        steamFeeMode: s.steamFeeMode,
+        steamCustomFeePct: s.steamCustomFeePct,
+        useBuyOrderForLeg2: Boolean(s.useBuyOrderForLeg2),
+        isBasket: true,
+        leg1: b1,
+        leg2: b2
+      },
       expectedEndUsd: Math.round((s.capitalUsd + plan.cashOnlyProfitUsd) * 100) / 100,
       expectedProfitUsd: Math.round(plan.cashOnlyProfitUsd * 100) / 100,
       expectedRoiPct: Math.round(plan.cashOnlyRoiPct * 100) / 100,
@@ -452,8 +531,135 @@ class SpreadApp {
     this.switchTab('tracker');
     this.toast(
       tr
-        ? `Akıllı Sepet (${plan.k1} Al → ${plan.k2} Sat) Faz 1 olarak takibe alındı.`
-        : `Smart Basket (${plan.k1} Buy → ${plan.k2} Sell) added to Cycle Tracker.`
+        ? `Akıllı Sepet (${plan.k1} Al → ${plan.k2} Sat) kayıt anı fiyatlarıyla Faz 1 olarak takibe alındı.`
+        : `Smart Basket (${plan.k1} Buy → ${plan.k2} Sell) added to Tracker with exact price snapshot.`
+    );
+  }
+
+  /**
+   * Opens any tracked cycle directly inside the Trade Desk using its exact saved-date
+   * prices & fees (without overwriting the user's live working desk!).
+   */
+  inspectTrackedCycle(cycle) {
+    if (!cycle) return;
+    const s = this.settings;
+    const mkt = cycle.deskSnapshot?.marketplace || cycle.marketplace || s.marketplace || 'CSFLOAT';
+    const evalOpts = {
+      marketplace: mkt,
+      buyFeePct: cycle.deskSnapshot?.buyFeePct ?? 0,
+      sellFeePct: cycle.deskSnapshot?.sellFeePct ?? (mkt === 'YOUPIN' ? 1 : 2),
+      withdrawFeePct: cycle.deskSnapshot?.withdrawFeePct ?? 0,
+      steamFeeMode: cycle.deskSnapshot?.steamFeeMode || 'EXACT_VALVE',
+      steamCustomFeePct: cycle.deskSnapshot?.steamCustomFeePct ?? 13.04,
+      useBuyOrderForLeg2: Boolean(cycle.deskSnapshot?.useBuyOrderForLeg2),
+      conservativeSteamPrice: s.conservativeSteamPrice
+    };
+
+    let snapshot = null;
+    if (cycle.deskSnapshot?.leg1?.length && cycle.deskSnapshot?.leg2?.length) {
+      snapshot = {
+        ...cycle.deskSnapshot,
+        exactPrices: cycle.deskSnapshot.exactPrices !== false,
+        leg1: cycle.deskSnapshot.leg1.map((l) => ({ ...l })),
+        leg2: cycle.deskSnapshot.leg2.map((l) => ({ ...l }))
+      };
+    } else {
+      // Graceful fallback for older cycles tracked before deskSnapshot was introduced
+      const hydrateLine = (row, legNum) => {
+        const found = this.findItemByName(row.name);
+        const m = found ? evaluateItemMetrics(found, evalOpts) : null;
+        const marketUsd =
+          Number(row.marketUsd) > 0
+            ? Number(row.marketUsd)
+            : Math.round(((legNum === 1 ? m?.marketBuyUsd : m?.marketSellUsd) || found?.cf || 1) * 100) / 100;
+        const steamUsd =
+          Number(row.steamUsd) > 0
+            ? Number(row.steamUsd)
+            : Math.round(((legNum === 1 ? (m?.steamSellUsd || m?.steamUsd) : m?.steamUsd) || found?.s || 1.2) * 100) / 100;
+        return {
+          name: row.name,
+          qty: Math.max(1, Math.floor(Number(row.qty) || 1)),
+          marketUsd,
+          steamUsd,
+          img: row.img || found?.img || ''
+        };
+      };
+      const rawL1 = cycle.basketLeg1?.length
+        ? cycle.basketLeg1
+        : [{ name: cycle.item1Name, qty: cycle.qty1 || 1, img: cycle.item1Img || '' }];
+      const rawL2 = cycle.basketLeg2?.length
+        ? cycle.basketLeg2
+        : [{ name: cycle.item2Name, qty: cycle.qty2 || 1, img: cycle.item2Img || '' }];
+      const hasAllPrices = [...rawL1, ...rawL2].every((r) => Number(r.marketUsd) > 0 && Number(r.steamUsd) > 0);
+      snapshot = {
+        savedAt: cycle.cycleStartedAt || new Date().toISOString(),
+        exactPrices: hasAllPrices,
+        marketplace: mkt,
+        capitalUsd: Number(cycle.capitalUsd) || 100,
+        buyFeePct: evalOpts.buyFeePct,
+        sellFeePct: evalOpts.sellFeePct,
+        withdrawFeePct: evalOpts.withdrawFeePct,
+        steamFeeMode: evalOpts.steamFeeMode,
+        steamCustomFeePct: evalOpts.steamCustomFeePct,
+        useBuyOrderForLeg2: evalOpts.useBuyOrderForLeg2,
+        isBasket: rawL1.length > 1 || rawL2.length > 1 || Boolean(cycle.basketLeg1?.length),
+        leg1: rawL1.map((r) => hydrateLine(r, 1)),
+        leg2: rawL2.map((r) => hydrateLine(r, 2))
+      };
+    }
+
+    this.inspectedCycle = { cycle, snapshot };
+    this.switchTab('calculator', { forceRender: true });
+    requestAnimationFrame(() => {
+      const anchor = document.getElementById('cycleInspectBanner') || document.getElementById('tradeDeskSection');
+      anchor?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  exitCycleInspection({ goTracker = false } = {}) {
+    this.inspectedCycle = null;
+    if (goTracker) {
+      this.switchTab('tracker', { forceRender: true });
+    } else {
+      this.views.calculator?.render();
+    }
+  }
+
+  applyInspectedCycleWithLivePrices() {
+    const snap = this.inspectedCycle?.snapshot;
+    if (!snap) return;
+    const s = this.settings;
+    s.capitalUsd = Math.round((Number(snap.capitalUsd) || s.capitalUsd) * 100) / 100;
+    s.marketplace = snap.marketplace === 'YOUPIN' ? 'YOUPIN' : 'CSFLOAT';
+    s.buyFeePct = snap.buyFeePct ?? s.buyFeePct;
+    s.sellFeePct = snap.sellFeePct ?? s.sellFeePct;
+    s.withdrawFeePct = snap.withdrawFeePct ?? s.withdrawFeePct;
+    s.steamFeeMode = snap.steamFeeMode || s.steamFeeMode;
+    s.steamCustomFeePct = snap.steamCustomFeePct ?? s.steamCustomFeePct;
+    s.useBuyOrderForLeg2 = Boolean(snap.useBuyOrderForLeg2);
+    if (snap.isBasket || snap.leg1.length > 1 || snap.leg2.length > 1) {
+      s.activeBasket = {
+        leg1: snap.leg1.map((l) => ({ name: l.name, qty: l.qty, marketUsd: l.marketUsd, steamUsd: l.steamUsd })),
+        leg2: snap.leg2.map((l) => ({ name: l.name, qty: l.qty, steamUsd: l.steamUsd, marketUsd: l.marketUsd }))
+      };
+    } else {
+      s.activeBasket = null;
+    }
+    if (snap.leg1[0]) {
+      s.leg1 = { name: snap.leg1[0].name, marketUsd: snap.leg1[0].marketUsd, steamUsd: snap.leg1[0].steamUsd };
+    }
+    if (snap.leg2[0]) {
+      s.leg2 = { name: snap.leg2[0].name, steamUsd: snap.leg2[0].steamUsd, marketUsd: snap.leg2[0].marketUsd };
+    }
+    this.inspectedCycle = null;
+    this.syncDeskPricesFromMarket();
+    this.saveSettings();
+    this.syncHeaderControls();
+    this.views.calculator?.render();
+    this.toast(
+      isTr()
+        ? 'Döngü güncel canlı fiyatlarla çalışma masasına aktarıldı.'
+        : 'Cycle copied to live Trade Desk with current market prices.'
     );
   }
 

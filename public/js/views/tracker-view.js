@@ -239,6 +239,13 @@ export function initTrackerView(app) {
                     : `🔀 Basket (${c.basketLeg1?.length || 1}→${c.basketLeg2?.length || 1})`
                 )
                 : null,
+              c.deskSnapshot?.exactPrices
+                ? el(
+                  'span',
+                  { className: 'pill pill-mint', style: { fontSize: '10.5px' }, title: tr ? 'Kayıt anındaki birebir alış/satış fiyatları saklandı' : 'Exact saved-date buy & sell prices stored' },
+                  tr ? '📸 Kayıt Fiyatlı' : '📸 Price Snapshot'
+                )
+                : null,
               el('span', { className: 'txt-muted num', style: { fontSize: '11px' } }, `${tr ? 'Başlangıç' : 'Started'}: ${fmtShortDate(c.cycleStartedAt)}`)
             ),
             el(
@@ -363,6 +370,18 @@ export function initTrackerView(app) {
           el(
             'div',
             { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'btn btn-sm btn-ice',
+                title: tr
+                  ? 'Bu döngüyü kaydedildiği tarihteki fiyatlarla Döngü Masası görünümünde açıp incele'
+                  : 'Inspect this cycle in full Trade Desk view using its exact saved-date prices',
+                onClick: () => app.inspectTrackedCycle?.(c)
+              },
+              tr ? '🔍 Masada İncele' : '🔍 Inspect on Desk'
+            ),
             c.phase === 1
               ? el(
                 'button',

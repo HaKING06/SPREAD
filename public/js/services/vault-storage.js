@@ -60,13 +60,45 @@ function validateCycleBasketItems(arr) {
     if (!row || typeof row !== 'object') continue;
     const name = cleanText(row.name || '', 120);
     if (!name) continue;
-    out.push({
+    const item = {
       name,
       qty: Math.max(0, Math.floor(clampNumber(row.qty, 0, 100000, 1))),
       img: cleanText(row.img || '', 260)
-    });
+    };
+    const mUsd = clampNumber(row.marketUsd, 0, 100000, 0);
+    const sUsd = clampNumber(row.steamUsd, 0, 100000, 0);
+    if (mUsd > 0) item.marketUsd = Math.round(mUsd * 100) / 100;
+    if (sUsd > 0) item.steamUsd = Math.round(sUsd * 100) / 100;
+    out.push(item);
   }
   return out.length > 0 ? out : null;
+}
+
+function validateDeskSnapshot(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const leg1 = validateCycleBasketItems(raw.leg1);
+  const leg2 = validateCycleBasketItems(raw.leg2);
+  if (!leg1 || !leg2) return null;
+  const savedTs = Date.parse(raw.savedAt);
+  const marketplace = raw.marketplace === 'YOUPIN' ? 'YOUPIN' : 'CSFLOAT';
+  const steamFeeMode = ['EXACT_VALVE', 'DIV_115', 'CUSTOM'].includes(raw.steamFeeMode)
+    ? raw.steamFeeMode
+    : 'EXACT_VALVE';
+  return {
+    savedAt: Number.isFinite(savedTs) ? new Date(savedTs).toISOString() : new Date().toISOString(),
+    exactPrices: raw.exactPrices !== false,
+    marketplace,
+    capitalUsd: clampNumber(raw.capitalUsd, 0.01, 1000000, 100),
+    buyFeePct: clampNumber(raw.buyFeePct, 0, 50, 0),
+    sellFeePct: clampNumber(raw.sellFeePct, 0, 50, marketplace === 'YOUPIN' ? 1 : 2),
+    withdrawFeePct: clampNumber(raw.withdrawFeePct, 0, 30, 0),
+    steamFeeMode,
+    steamCustomFeePct: clampNumber(raw.steamCustomFeePct, 0, 50, 13.04),
+    useBuyOrderForLeg2: Boolean(raw.useBuyOrderForLeg2),
+    isBasket: Boolean(raw.isBasket || leg1.length > 1 || leg2.length > 1),
+    leg1,
+    leg2
+  };
 }
 
 export function validateSettings(raw) {
@@ -138,6 +170,7 @@ export function validateCycleRecord(raw) {
     qty2: Math.floor(clampNumber(raw.qty2, 0, 100000, 0)),
     basketLeg1: validateCycleBasketItems(raw.basketLeg1),
     basketLeg2: validateCycleBasketItems(raw.basketLeg2),
+    deskSnapshot: validateDeskSnapshot(raw.deskSnapshot),
     expectedEndUsd: clampNumber(raw.expectedEndUsd, 0, 10000000, 0),
     expectedProfitUsd: clampNumber(raw.expectedProfitUsd, -1000000, 10000000, 0),
     expectedRoiPct: clampNumber(raw.expectedRoiPct, -100, 10000, 0),

@@ -16,6 +16,7 @@ import {
   computeVelocityProfile,
   diagnoseCurrentSetup,
   estimateExecutionReality,
+  evaluateItemMetrics,
   findBestExitsForLeg1,
   getCapitalTierInfo
 } from '../core/math-engine.js';
@@ -27,9 +28,10 @@ import {
   optimizeMultiItemBasket,
   optimizeParallelBaskets,
   rebalanceBasketLeg,
-  runMonteCarloSimulation
+  runMonteCarloSimulation,
+  suggestDeskReplacementItems
 } from '../core/basket-optimizer.js';
-import { fmtMoneyFromUsd, fmtMult, fmtPct, fromUsd, getCurrencyMeta, toUsd } from '../core/formatters.js';
+import { fmtMoneyFromUsd, fmtMult, fmtPct, fmtShortDate, fromUsd, getCurrencyMeta, toUsd } from '../core/formatters.js';
 import { isTr, t } from '../core/i18n.js';
 import { renderCompoundChart, renderSensitivityHeatmap } from '../charts/canvas-charts.js';
 
@@ -67,6 +69,7 @@ export function initCalculatorView(app) {
   const evidenceChecks = new Map();
   const entryHistoryAttempts = new Map();
   let liveSteamMap = {};
+  const legReplaceTray = { 1: null, 2: null };
 
   const advisorFilters = {
     style: 'ALL',      // 'ALL' | 'LOW_QTY' | 'FAST' | 'CASES' | 'PATIENT'
@@ -125,6 +128,7 @@ export function initCalculatorView(app) {
             type: 'button',
             className: `preset-chip ${isClose ? 'is-active' : ''}`,
             onClick: () => {
+              if (app.inspectedCycle) app.inspectedCycle = null;
               app.settings.capitalUsd = usd;
               app.saveSettings();
               syncInputsFromSettings();
@@ -191,6 +195,7 @@ export function initCalculatorView(app) {
   }
 
   function updateSettingsFromInputs() {
+    if (app.inspectedCycle) return;
     const s = app.settings;
     const fx = app.market.fxRates;
     const cur = s.currency;
@@ -2570,36 +2575,38 @@ export function initCalculatorView(app) {
    * Renders interactive multi-item basket rows directly inside Leg 1 or Leg 2 Trade Card.
    * Each item shows skin art, velocity pill, % share, live links, and editable Qty / Buy / Sell inputs!
    */
-  function renderDeskBasketLeg(hostId, legNum, evalLines, totalBasisUsd) {
+  function renderDeskBasketLeg(hostId, legNum, evalLines, totalBasisUsd, extra = {}) {
     const host = document.getElementById(hostId);
     if (!host) return;
     clearNode(host);
 
+    const isInspect = Boolean(extra.isInspect);
+    const desk = extra.deskCtx || app.settings;
     const s = app.settings;
     const fx = app.market.fxRates;
     const cur = s.currency;
     const sym = getCurrencyMeta(cur).symbol;
-    const mkt = MARKETPLACES[s.marketplace] || MARKETPLACES.CSFLOAT;
+    const mkt = MARKETPLACES[desk.marketplace] || MARKETPLACES.CSFLOAT;
     const tr = isTr();
     const money = (u, sign = false) => fmtMoneyFromUsd(u, cur, fx, { withSign: sign });
-    const rawArr = legNum === 1 ? s.activeBasket?.leg1 : s.activeBasket?.leg2;
+    const rawArr = legNum === 1 ? desk.activeBasket?.leg1 : desk.activeBasket?.leg2;
     if (!Array.isArray(rawArr)) return;
 
-    const isYoupin = s.marketplace === 'YOUPIN';
+    const isYoupin = desk.marketplace === 'YOUPIN';
     evalLines.forEach((line, idx) => {
       const found = app.findItemByName(line.name);
-      const vel = computeVelocityProfile(found, s.marketplace, legNum);
-      const liveRec = liveSteamMap[`${s.marketplace}:${line.name}`];
+      const vel = computeVelocityProfile(found, desk.marketplace, legNum);
+      const liveRec = liveSteamMap[`${desk.marketplace}:${line.name}`];
       const st = resolveSteamTelemetry(found, liveRec);
       const instantBidUsd = isYoupin ? Number(found?.ypo) || 0 : Number(found?.cfo) || 0;
-      const imgUrl = buildImageUrl(found?.img);
+      const imgUrl = buildImageUrl(found?.img || rawArr[idx]?.img);
       const rarityColor = found?.rc || '#f0b90b';
       const basis = legNum === 1 ? line.spentUsd : line.steamSpentUsd;
       const sharePct = totalBasisUsd > 0 ? (basis / totalBasisUsd) * 100 : 0;
       const subId = `deskBSub_${legNum}_${idx}`;
 
       const applyBasketLeg1Steam = (usdVal) => {
-        if (!(usdVal > 0)) return;
+        if (isInspect || !(usdVal > 0)) return;
         rawArr[idx].steamUsd = Math.round(usdVal * 100) / 100;
         app.saveSettings();
         renderMetricsOnly(false, true);
@@ -2615,9 +2622,11 @@ export function initCalculatorView(app) {
         step: '1',
         min: '0',
         max: '9999',
-        className: 'input num',
+        className: `input num ${isInspect ? 'is-locked-input' : ''}`,
+        readOnly: isInspect,
         value: String(line.qty),
         onInput: (e) => {
+          if (isInspect) return;
           rawArr[idx].qty = Math.max(0, Math.floor(parseFloat(e.target.value) || 0));
           app.saveSettings();
           renderMetricsOnly(false, false);
@@ -2628,9 +2637,11 @@ export function initCalculatorView(app) {
         type: 'number',
         step: '0.01',
         min: '0.01',
-        className: 'input num',
+        className: `input num ${isInspect ? 'is-locked-input' : ''}`,
+        readOnly: isInspect,
         value: fromUsd(legNum === 1 ? line.marketUsd : line.steamUsd, cur, fx).toFixed(2),
         onInput: (e) => {
+          if (isInspect) return;
           const usdVal = Math.max(0, toUsd(parseFloat(e.target.value) || 0, cur, fx));
           if (legNum === 1) rawArr[idx].marketUsd = usdVal;
           else rawArr[idx].steamUsd = usdVal;
@@ -2643,9 +2654,11 @@ export function initCalculatorView(app) {
         type: 'number',
         step: '0.01',
         min: '0.01',
-        className: 'input num',
+        className: `input num ${isInspect ? 'is-locked-input' : ''}`,
+        readOnly: isInspect,
         value: fromUsd(legNum === 1 ? line.steamUsd : line.marketUsd, cur, fx).toFixed(2),
         onInput: (e) => {
+          if (isInspect) return;
           const usdVal = Math.max(0, toUsd(parseFloat(e.target.value) || 0, cur, fx));
           if (legNum === 1) rawArr[idx].steamUsd = usdVal;
           else rawArr[idx].marketUsd = usdVal;
@@ -2653,6 +2666,32 @@ export function initCalculatorView(app) {
           renderMetricsOnly(false, false);
         }
       });
+
+      // Live vs Saved-Date price drift pill when inspecting a historical cycle
+      let inspectDriftPill = null;
+      if (isInspect && found) {
+        const liveM = evaluateItemMetrics(found, {
+          marketplace: desk.marketplace,
+          buyFeePct: desk.buyFeePct,
+          sellFeePct: desk.sellFeePct,
+          withdrawFeePct: desk.withdrawFeePct,
+          steamFeeMode: desk.steamFeeMode,
+          steamCustomFeePct: desk.steamCustomFeePct,
+          useBuyOrderForLeg2: desk.useBuyOrderForLeg2,
+          conservativeSteamPrice: s.conservativeSteamPrice
+        });
+        const liveBuy = legNum === 1 ? liveM.marketBuyUsd : liveM.steamUsd;
+        const liveSell = legNum === 1 ? (liveM.steamSellUsd || liveM.steamUsd) : liveM.marketSellUsd;
+        if (liveBuy > 0 && liveSell > 0) {
+          inspectDriftPill = el(
+            'span',
+            { className: 'pill pill-ice num', style: { fontSize: '10px', padding: '1px 6px' } },
+            legNum === 1
+              ? (tr ? `Bugün: ${money(liveBuy)} → Steam ${money(liveSell)}` : `Today: ${money(liveBuy)} → Steam ${money(liveSell)}`)
+              : (tr ? `Bugün: Steam ${money(liveBuy)} → ${mkt.shortName} ${money(liveSell)}` : `Today: Steam ${money(liveBuy)} → ${mkt.shortName} ${money(liveSell)}`)
+          );
+        }
+      }
 
       // Directional V11.1 Basket Pill: Leg 1 = Real self-consistent Steam 7d/30d Sales History; Leg 2 = Active Cashout Market speed!
       const primaryPill =
@@ -2689,13 +2728,13 @@ export function initCalculatorView(app) {
               : null;
 
       const basketSteamDeck =
-        legNum === 1
+        !isInspect && legNum === 1
           ? renderLeg1SteamDeck(st, found, line.steamUsd, money, tr, (picked) => applyBasketLeg1Steam(picked))
           : null;
 
       const itemCard = el(
         'div',
-        { className: 'desk-basket-item' },
+        { className: `desk-basket-item ${isInspect ? 'is-inspect-item' : ''}` },
         el(
           'div',
           { className: 'desk-basket-item-head' },
@@ -2720,14 +2759,15 @@ export function initCalculatorView(app) {
               found?.ph && DOPPLER_PHASE_META[found.ph]
                 ? el('span', { className: `phase-tag ${DOPPLER_PHASE_META[found.ph].cls}` }, found.ph)
                 : null,
-              primaryPill,
-              legNum === 1 && !isYoupin && found?.q > 0
+              inspectDriftPill,
+              !isInspect ? primaryPill : null,
+              !isInspect && legNum === 1 && !isYoupin && found?.q > 0
                 ? el('span', { className: 'txt-muted num', style: { fontSize: '10px' } }, `${tr ? 'Alış stoğu' : 'Supply'}: ${found.q}`)
                 : null,
-              legNum === 1 && isYoupin && vel.bidAskPct > 0
+              !isInspect && legNum === 1 && isYoupin && vel.bidAskPct > 0
                 ? el('span', { className: 'txt-muted num', style: { fontSize: '10px' } }, `YP Bid ${tr ? '%' : ''}${vel.bidAskPct.toFixed(1)}${tr ? '' : '%'}`)
                 : null,
-              legNum === 2 && st.stBuyOrd > 0 && st.stBuyOrd < line.steamUsd * 0.985
+              !isInspect && legNum === 2 && st.stBuyOrd > 0 && st.stBuyOrd < line.steamUsd * 0.985
                 ? el(
                   'button',
                   {
@@ -2744,7 +2784,7 @@ export function initCalculatorView(app) {
                   `${tr ? 'Steam Emirle Al' : 'Steam Buy Order'}: ${money(st.stBuyOrd)}`
                 )
                 : null,
-              legNum === 2 && instantBidUsd > 0
+              !isInspect && legNum === 2 && instantBidUsd > 0
                 ? el(
                   'button',
                   {
@@ -2768,14 +2808,14 @@ export function initCalculatorView(app) {
             { style: { display: 'flex', alignItems: 'center', gap: '4px', flexShrink: '0' } },
             marketLink(STEAM_MARKET, line.name, found, { tr }),
             marketLink(mkt, line.name, found, { tr }),
-            rawArr.length > 1
+            !isInspect && rawArr.length > 1
               ? el(
                 'button',
                 {
                   type: 'button',
                   className: 'btn btn-sm btn-ghost',
                   style: { padding: '2px 6px', fontSize: '11px', color: 'var(--crimson)' },
-                  title: tr ? 'Bu eşyayı çıkar ve kalanların adetlerini otomatik yeniden hesapla' : 'Remove item and auto-rebalance remaining quantities',
+                  title: tr ? 'Bu eşyayı çıkar, kalanları orantılı artır ve yerine alternatif öner' : 'Remove item, proportionally scale remaining items & suggest replacements',
                   onClick: () => {
                     const removedName = rawArr[idx]?.name || '';
                     rawArr.splice(idx, 1);
@@ -2821,20 +2861,48 @@ export function initCalculatorView(app) {
                         marketUsd: s.activeBasket.leg2[0].marketUsd
                       };
                     }
+                    const prevExcluded = legReplaceTray[legNum]?.excludeNames || [];
+                    legReplaceTray[legNum] = {
+                      open: true,
+                      removedName,
+                      mode: 'add',
+                      excludeNames: Array.from(new Set([...prevExcluded, removedName]))
+                    };
                     app.saveSettings();
                     renderMetricsOnly(false, true);
                     const targetArr = legNum === 1 ? s.activeBasket.leg1 : s.activeBasket.leg2;
                     const totQ = targetArr.reduce((a, x) => a + (Number(x.qty) || 0), 0);
                     app.toast(
                       tr
-                        ? `"${removedName}" çıkarıldı → kalan ${targetArr.length} eşyanın adetleri otomatik dengelendi (${totQ} adet).`
-                        : `Removed "${removedName}" → auto-rebalanced remaining ${targetArr.length} item(s) (${totQ} units total).`
+                        ? `"${removedName}" çıkarıldı → kalan ${targetArr.length} eşya orantılı artırıldı (${totQ} adet). Aşağıdan yerine yeni eşya da ekleyebilirsin.`
+                        : `Removed "${removedName}" → remaining ${targetArr.length} item(s) scaled proportionally (${totQ} units). Pick a replacement below if desired.`
                     );
                   }
                 },
                 '✕'
               )
-              : null
+              : !isInspect && rawArr.length === 1
+                ? el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'btn btn-sm btn-ghost',
+                    style: { padding: '2px 7px', fontSize: '10.5px', color: 'var(--mint)' },
+                    title: tr ? 'Bu eşyanın yerine uygun yeni eşya öner' : 'Suggest a replacement item for this slot',
+                    onClick: () => {
+                      const curName = rawArr[0]?.name || '';
+                      legReplaceTray[legNum] = {
+                        open: true,
+                        removedName: curName,
+                        mode: 'swap',
+                        excludeNames: [curName]
+                      };
+                      renderMetricsOnly(false, true);
+                    }
+                  },
+                  tr ? '↻ Değiştir' : '↻ Swap'
+                )
+                : null
           )
         ),
         basketSteamDeck,
@@ -2870,6 +2938,161 @@ export function initCalculatorView(app) {
       host.appendChild(itemCard);
     });
 
+    if (isInspect) {
+      host.appendChild(
+        el(
+          'div',
+          { className: 'desk-basket-add-row' },
+          el(
+            'span',
+            { className: 'txt-muted num', style: { fontSize: '11px' } },
+            tr
+              ? `🔒 ${evalLines.length} eşya · Kaydedilen tarih fiyatları salt okunur inceleniyor`
+              : `🔒 ${evalLines.length} item(s) · Inspecting saved-date prices (read-only)`
+          )
+        )
+      );
+      return;
+    }
+
+    // Inline Smart Replacement / Suggestion Tray (opened automatically on remove OR via "✨ Uygun Eşya Öner" button)
+    const trayState = legReplaceTray[legNum];
+    if (trayState?.open) {
+      const suggestions = suggestDeskReplacementItems(
+        app.items,
+        s.activeBasket.leg1,
+        s.activeBasket.leg2,
+        legNum,
+        s.capitalUsd,
+        getEvalOpts(),
+        trayState.excludeNames || []
+      );
+      const isSwap = trayState.mode === 'swap';
+      const trayTitle = isSwap
+        ? (tr ? `✨ "${trayState.removedName}" Yerine Değiştirme Önerileri` : `✨ Replacement Suggestions for "${trayState.removedName}"`)
+        : trayState.removedName
+          ? (tr
+            ? `✨ "${trayState.removedName}" çıkarıldı — kalanlar orantılı artırıldı. Yerine eklemek istersen:`
+            : `✨ Removed "${trayState.removedName}" — remaining items scaled proportionally. Or add a replacement:`)
+          : (tr
+            ? `✨ ${legNum}. Adım İçin Uygun Eşya Önerileri`
+            : `✨ Recommended Items for Step ${legNum}`);
+
+      const trayBox = el(
+        'div',
+        { className: 'desk-replace-tray' },
+        el(
+          'div',
+          { className: 'desk-replace-head' },
+          el('span', { className: 'desk-replace-title' }, trayTitle),
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'btn btn-sm btn-ghost',
+              style: { padding: '2px 7px', fontSize: '11px' },
+              onClick: () => {
+                legReplaceTray[legNum] = null;
+                renderMetricsOnly(false, true);
+              }
+            },
+            '✕'
+          )
+        )
+      );
+
+      if (!suggestions.length) {
+        trayBox.appendChild(
+          el(
+            'div',
+            { className: 'txt-muted', style: { fontSize: '11.5px', padding: '4px 2px' } },
+            tr
+              ? 'Bu bütçe ve filtrede ek uygun alternatif bulunamadı. "+ Eşya Ekle" ile manuel arama yapabilirsin.'
+              : 'No additional liquid alternatives matched this budget. Use "+ Add Skin" to search manually.'
+          )
+        );
+      } else {
+        const list = el('div', { className: 'desk-replace-list' });
+        for (const cand of suggestions) {
+          const it = cand.item;
+          const pctLabel = legNum === 1
+            ? fmtPct(cand.spreadPct, true)
+            : `${fmtPct(cand.spreadPct, false)} ${tr ? 'kayıp' : 'loss'}`;
+          list.appendChild(
+            el(
+              'div',
+              { className: 'desk-replace-row' },
+              el(
+                'div',
+                { className: 'v14-clean-thumb', style: { '--rarity-color': it.rc || '#9ba3b4' } },
+                el('img', { src: buildImageUrl(it.img), alt: it.n, loading: 'lazy' })
+              ),
+              el(
+                'div',
+                { className: 'desk-replace-info' },
+                el('div', { className: 'desk-replace-name', title: it.n }, it.n),
+                el(
+                  'div',
+                  { className: 'desk-replace-meta num' },
+                  el(
+                    'span',
+                    null,
+                    legNum === 1
+                      ? `${money(cand.unitBuyUsd)} → Steam ${money(cand.unitSteamUsd)}`
+                      : `Steam ${money(cand.unitSteamUsd)} → ${mkt.shortName} ${money(cand.unitSellUsd)}`
+                  ),
+                  el('span', { className: legNum === 1 ? 'txt-mint' : cand.spreadPct <= 10 ? 'txt-mint' : 'txt-amber' }, pctLabel),
+                  el('span', { className: `pill ${cand.vel.pillCls}`, style: { fontSize: '9.5px', padding: '1px 5px' } }, cand.vel.shortLabel)
+                )
+              ),
+              el(
+                'button',
+                {
+                  type: 'button',
+                  className: 'btn btn-sm btn-mint',
+                  onClick: () => {
+                    const key = legNum === 1 ? 'leg1' : 'leg2';
+                    const newEntry = legNum === 1
+                      ? { name: it.n, qty: cand.suggestedQty, marketUsd: cand.unitBuyUsd, steamUsd: cand.unitSteamUsd }
+                      : { name: it.n, qty: cand.suggestedQty, steamUsd: cand.unitSteamUsd, marketUsd: cand.unitSellUsd };
+                    if (isSwap) {
+                      s.activeBasket[key] = [newEntry];
+                    } else {
+                      s.activeBasket[key].push(newEntry);
+                    }
+                    const rebOpts = getEvalOpts();
+                    if (legNum === 1) {
+                      s.activeBasket.leg1 = rebalanceBasketLeg(s.activeBasket.leg1, s.activeBasket.leg2, 1, s.capitalUsd, rebOpts, (n) => app.findItemByName(n));
+                      s.activeBasket.leg2 = rebalanceBasketLeg(s.activeBasket.leg1, s.activeBasket.leg2, 2, s.capitalUsd, rebOpts, (n) => app.findItemByName(n));
+                    } else {
+                      s.activeBasket.leg2 = rebalanceBasketLeg(s.activeBasket.leg1, s.activeBasket.leg2, 2, s.capitalUsd, rebOpts, (n) => app.findItemByName(n));
+                    }
+                    if (s.activeBasket.leg1[0]) {
+                      s.leg1 = { name: s.activeBasket.leg1[0].name, marketUsd: s.activeBasket.leg1[0].marketUsd, steamUsd: s.activeBasket.leg1[0].steamUsd };
+                    }
+                    if (s.activeBasket.leg2[0]) {
+                      s.leg2 = { name: s.activeBasket.leg2[0].name, steamUsd: s.activeBasket.leg2[0].steamUsd, marketUsd: s.activeBasket.leg2[0].marketUsd };
+                    }
+                    legReplaceTray[legNum] = null;
+                    app.saveSettings();
+                    renderMetricsOnly(false, true);
+                    app.toast(
+                      tr
+                        ? `"${it.n}" ${legNum}. adıma eklendi ve adetler orantılı dengelendi.`
+                        : `Added "${it.n}" to Step ${legNum} and rebalanced quantities proportionally.`
+                    );
+                  }
+                },
+                isSwap ? (tr ? '↻ Değiştir' : '↻ Swap') : (tr ? '+ Ekle & Dengele' : '+ Add & Balance')
+              )
+            )
+          );
+        }
+        trayBox.appendChild(list);
+      }
+      host.appendChild(trayBox);
+    }
+
     host.appendChild(
       el(
         'div',
@@ -2878,8 +3101,8 @@ export function initCalculatorView(app) {
           'span',
           { className: 'txt-muted num', style: { fontSize: '11px' } },
           tr
-            ? `${evalLines.length} eşya aktif • Çıkarınca adetler otomatik dengelenir`
-            : `${evalLines.length} item(s) active • Auto-rebalances on add/remove`
+            ? `${evalLines.length} eşya aktif • Çıkarınca kalanlar orantılı artar`
+            : `${evalLines.length} item(s) active • Remaining scale proportionally on remove`
         ),
         el(
           'div',
@@ -2888,8 +3111,29 @@ export function initCalculatorView(app) {
             'button',
             {
               type: 'button',
+              className: 'btn btn-sm btn-mint',
+              title: tr ? 'Bu adım için bütçeye uygun yüksek likiditeli yeni eşya öner' : 'Suggest high-liquidity replacement or additional items for this step',
+              onClick: () => {
+                const isOpen = Boolean(legReplaceTray[legNum]?.open && !legReplaceTray[legNum]?.removedName);
+                legReplaceTray[legNum] = isOpen
+                  ? null
+                  : {
+                    open: true,
+                    removedName: '',
+                    mode: 'add',
+                    excludeNames: legReplaceTray[legNum]?.excludeNames || []
+                  };
+                renderMetricsOnly(false, true);
+              }
+            },
+            tr ? '✨ Yerine Eşya Öner' : '✨ Suggest Item'
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
               className: 'btn btn-sm btn-ghost',
-              title: tr ? 'Boşta kalan bütçe/Steam bakiyesini kalan eşyalara otomatik dağıt' : 'Automatically redistribute freed budget/Steam across active items',
+              title: tr ? 'Boşta kalan bütçe/Steam bakiyesini kalan eşyalara orantılı dağıt' : 'Proportionally scale quantities to use freed budget/Steam',
               onClick: () => {
                 const rebOpts = getEvalOpts();
                 if (legNum === 1) {
@@ -2900,7 +3144,7 @@ export function initCalculatorView(app) {
                 }
                 app.saveSettings();
                 renderMetricsOnly(false, true);
-                app.toast(tr ? `${legNum}. adım adetleri otomatik dengelendi.` : `Step ${legNum} quantities auto-rebalanced.`);
+                app.toast(tr ? `${legNum}. adım adetleri orantılı olarak dengelendi.` : `Step ${legNum} quantities scaled proportionally.`);
               }
             },
             t('split.rebalance')
@@ -2921,10 +3165,42 @@ export function initCalculatorView(app) {
 
   function renderMetricsOnly(refreshAdvisor = true, rebuildBasketDom = true) {
     const s = app.settings;
+    const inspected = app.inspectedCycle || null;
+    const snap = inspected?.snapshot || null;
+    const isInspect = Boolean(snap);
+    const desk = isInspect
+      ? {
+        marketplace: snap.marketplace,
+        capitalUsd: snap.capitalUsd,
+        buyFeePct: snap.buyFeePct,
+        sellFeePct: snap.sellFeePct,
+        withdrawFeePct: snap.withdrawFeePct,
+        steamFeeMode: snap.steamFeeMode,
+        steamCustomFeePct: snap.steamCustomFeePct,
+        useBuyOrderForLeg2: snap.useBuyOrderForLeg2,
+        activeBasket: { leg1: snap.leg1, leg2: snap.leg2 },
+        leg1: snap.leg1[0] || s.leg1,
+        leg2: snap.leg2[0] || s.leg2
+      }
+      : s;
+
     const fx = app.market.fxRates;
     const cur = s.currency;
     const money = (usd, withSign = false, decimals = 2) => fmtMoneyFromUsd(usd, cur, fx, { withSign, decimals });
-    const isBasketActive = Boolean(s.activeBasket?.leg1?.length && s.activeBasket?.leg2?.length);
+    const isBasketActive = Boolean(desk.activeBasket?.leg1?.length && desk.activeBasket?.leg2?.length);
+
+    // Sync hero capital input lock state during historical cycle inspection
+    if (capInput) {
+      capInput.readOnly = isInspect;
+      capInput.classList.toggle('is-locked-input', isInspect);
+      if (isInspect) {
+        capInput.value = fromUsd(desk.capitalUsd, cur, fx).toFixed(2);
+      }
+    }
+    const mktDisp = MARKETPLACES[desk.marketplace] || MARKETPLACES.CSFLOAT;
+    document.querySelectorAll('.mkt-name').forEach((node) => {
+      node.textContent = mktDisp.name;
+    });
 
     let d;
     let reality;
@@ -2933,52 +3209,52 @@ export function initCalculatorView(app) {
 
     if (isBasketActive) {
       d = computeBasketLoopMetrics({
-        capitalUsd: s.capitalUsd,
-        leg1Lines: s.activeBasket.leg1.map(line => ({ ...line, depth: app.findItemByName(line.name)?.q || 0 })),
-        leg2Lines: s.activeBasket.leg2.map(line => ({ ...line, depth: app.findItemByName(line.name)?.q || 0 })),
-        useBuyOrderForLeg2: s.useBuyOrderForLeg2,
-        buyFeePct: s.buyFeePct,
-        sellFeePct: s.sellFeePct,
-        withdrawFeePct: s.withdrawFeePct,
-        steamFeeMode: s.steamFeeMode,
-        steamCustomFeePct: s.steamCustomFeePct
+        capitalUsd: desk.capitalUsd,
+        leg1Lines: desk.activeBasket.leg1.map(line => ({ ...line, depth: app.findItemByName(line.name)?.q || 0 })),
+        leg2Lines: desk.activeBasket.leg2.map(line => ({ ...line, depth: app.findItemByName(line.name)?.q || 0 })),
+        useBuyOrderForLeg2: desk.useBuyOrderForLeg2,
+        buyFeePct: desk.buyFeePct,
+        sellFeePct: desk.sellFeePct,
+        withdrawFeePct: desk.withdrawFeePct,
+        steamFeeMode: desk.steamFeeMode,
+        steamCustomFeePct: desk.steamCustomFeePct
       });
       const l1Map = new Map();
       const l2Map = new Map();
-      for (const l of s.activeBasket.leg1) {
+      for (const l of desk.activeBasket.leg1) {
         const found = app.findItemByName(l.name);
         if (found) l1Map.set(l.name.toLowerCase(), found);
       }
-      for (const l of s.activeBasket.leg2) {
+      for (const l of desk.activeBasket.leg2) {
         const found = app.findItemByName(l.name);
         if (found) l2Map.set(l.name.toLowerCase(), found);
       }
       reality = estimateBasketReality(d, l1Map, l2Map, {
-        marketplace: s.marketplace,
-        useBuyOrderForLeg2: s.useBuyOrderForLeg2
+        marketplace: desk.marketplace,
+        useBuyOrderForLeg2: desk.useBuyOrderForLeg2
       });
     } else {
       d = computeLoopMetrics({
-        maxEntryQty: s.leg1.maxEntryQty || Infinity,
-        acquisitionListings: app.findItemByName(s.leg1.name)?.q || 0,
-        exitListings: app.findItemByName(s.leg2.name)?.q || 0,
-        useBuyOrderForLeg2: s.useBuyOrderForLeg2,
-        capitalUsd: s.capitalUsd,
-        pM1Usd: s.leg1.marketUsd,
-        pS1Usd: s.leg1.steamUsd,
-        pS2Usd: s.leg2.steamUsd,
-        pM2Usd: s.leg2.marketUsd,
-        buyFeePct: s.buyFeePct,
-        sellFeePct: s.sellFeePct,
-        withdrawFeePct: s.withdrawFeePct,
-        steamFeeMode: s.steamFeeMode,
-        steamCustomFeePct: s.steamCustomFeePct
+        maxEntryQty: desk.leg1.maxEntryQty || Infinity,
+        acquisitionListings: app.findItemByName(desk.leg1.name)?.q || 0,
+        exitListings: app.findItemByName(desk.leg2.name)?.q || 0,
+        useBuyOrderForLeg2: desk.useBuyOrderForLeg2,
+        capitalUsd: desk.capitalUsd,
+        pM1Usd: desk.leg1.marketUsd,
+        pS1Usd: desk.leg1.steamUsd,
+        pS2Usd: desk.leg2.steamUsd,
+        pM2Usd: desk.leg2.marketUsd,
+        buyFeePct: desk.buyFeePct,
+        sellFeePct: desk.sellFeePct,
+        withdrawFeePct: desk.withdrawFeePct,
+        steamFeeMode: desk.steamFeeMode,
+        steamCustomFeePct: desk.steamCustomFeePct
       });
-      item1Obj = app.findItemByName(s.leg1.name);
-      item2Obj = app.findItemByName(s.leg2.name);
+      item1Obj = app.findItemByName(desk.leg1.name);
+      item2Obj = app.findItemByName(desk.leg2.name);
       reality = estimateExecutionReality(d, item1Obj, item2Obj, {
-        marketplace: s.marketplace,
-        useBuyOrderForLeg2: s.useBuyOrderForLeg2
+        marketplace: desk.marketplace,
+        useBuyOrderForLeg2: desk.useBuyOrderForLeg2
       });
     }
 
@@ -2986,8 +3262,138 @@ export function initCalculatorView(app) {
     const c1 = d.firstCycle;
     app.latestReality = reality;
 
-    // Toggle Single vs Full Multi-Item Basket Trade Desk UI
+    // Render Historical Cycle Inspection Banner (Saved-Date Prices vs Today's Live Prices!)
     const tr = isTr();
+    const inspectBanner = document.getElementById('cycleInspectBanner');
+    if (inspectBanner) {
+      if (isInspect) {
+        inspectBanner.classList.remove('hidden');
+        clearNode(inspectBanner);
+
+        // Compute what this EXACT same cycle (same items & quantities) yields at TODAY'S live prices!
+        const liveEvalOpts = {
+          marketplace: desk.marketplace,
+          buyFeePct: desk.buyFeePct,
+          sellFeePct: desk.sellFeePct,
+          withdrawFeePct: desk.withdrawFeePct,
+          steamFeeMode: desk.steamFeeMode,
+          steamCustomFeePct: desk.steamCustomFeePct,
+          useBuyOrderForLeg2: desk.useBuyOrderForLeg2,
+          conservativeSteamPrice: s.conservativeSteamPrice
+        };
+        const liveL1 = snap.leg1.map((l) => {
+          const it = app.findItemByName(l.name);
+          const m = it ? evaluateItemMetrics(it, liveEvalOpts) : null;
+          return {
+            ...l,
+            marketUsd: m?.marketBuyUsd > 0 ? m.marketBuyUsd : l.marketUsd,
+            steamUsd: (m?.steamSellUsd || m?.steamUsd) > 0 ? (m.steamSellUsd || m.steamUsd) : l.steamUsd,
+            depth: it?.q || 0
+          };
+        });
+        const liveL2 = snap.leg2.map((l) => {
+          const it = app.findItemByName(l.name);
+          const m = it ? evaluateItemMetrics(it, liveEvalOpts) : null;
+          return {
+            ...l,
+            steamUsd: m?.steamUsd > 0 ? m.steamUsd : l.steamUsd,
+            marketUsd: m?.marketSellUsd > 0 ? m.marketSellUsd : l.marketUsd,
+            depth: it?.q || 0
+          };
+        });
+        const liveNowMetrics = computeBasketLoopMetrics({
+          capitalUsd: desk.capitalUsd,
+          leg1Lines: liveL1,
+          leg2Lines: liveL2,
+          ...liveEvalOpts
+        });
+        const liveNowProfit = liveNowMetrics.firstCycle.cashOnlyProfitUsd;
+        const liveNowRoi = liveNowMetrics.firstCycle.cashOnlyRoiPct;
+        const driftProfit = liveNowProfit - c1.cashOnlyProfitUsd;
+        const cyc = inspected.cycle;
+        const phaseTxt = cyc.phase === 3
+          ? (tr ? 'Tamamlandı' : 'Completed')
+          : cyc.phase === 2
+            ? (tr ? 'Faz 2 · 7G Hold' : 'Phase 2 · 7D Hold')
+            : (tr ? 'Faz 1 · 7G Hold' : 'Phase 1 · 7D Hold');
+
+        inspectBanner.appendChild(
+          el(
+            'div',
+            { className: 'cycle-inspect-left' },
+            el(
+              'div',
+              { className: 'cycle-inspect-tags' },
+              el('span', { className: 'pill pill-gold' }, tr ? '🕒 KAYITLI DÖNGÜ İNCELEMESİ' : '🕒 SAVED CYCLE INSPECTION'),
+              el('span', { className: 'pill pill-ice num' }, `${fmtShortDate(snap.savedAt)} · ${phaseTxt}`),
+              el(
+                'span',
+                { className: `pill ${snap.exactPrices ? 'pill-mint' : 'pill-amber'}` },
+                snap.exactPrices
+                  ? (tr ? '✓ Kayıt Anı Birebir Fiyatlar' : '✓ Exact Saved-Date Prices')
+                  : (tr ? 'ℹ Eski Kayıt (Referans Fiyatlarla Yeniden Kuruldu)' : 'ℹ Legacy Record (Reconstructed from Reference Prices)')
+              )
+            ),
+            el(
+              'div',
+              { className: 'cycle-inspect-compare num' },
+              el(
+                'span',
+                null,
+                tr ? 'Kayıt Anı Net Kâr: ' : 'Saved-Date Profit: ',
+                el('strong', { className: c1.cashOnlyProfitUsd >= 0 ? 'txt-mint' : 'txt-crimson' }, `${money(c1.cashOnlyProfitUsd, true)} (${fmtPct(c1.cashOnlyRoiPct, true)})`)
+              ),
+              el('span', { className: 'txt-muted' }, '·'),
+              el(
+                'span',
+                null,
+                tr ? 'Bugünkü Canlı Fiyatlarla: ' : 'At Today’s Live Prices: ',
+                el('strong', { className: liveNowProfit >= 0 ? 'txt-mint' : 'txt-crimson' }, `${money(liveNowProfit, true)} (${fmtPct(liveNowRoi, true)})`),
+                el('small', { className: driftProfit >= 0 ? 'txt-mint' : 'txt-amber', style: { marginLeft: '5px' } }, `(${money(driftProfit, true)})`)
+              )
+            )
+          )
+        );
+
+        inspectBanner.appendChild(
+          el(
+            'div',
+            { className: 'cycle-inspect-actions' },
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'btn btn-sm btn-primary',
+                onClick: () => app.applyInspectedCycleWithLivePrices?.()
+              },
+              tr ? '⚡ Canlı Fiyatlarla Masaya Aktar' : '⚡ Load with Live Prices'
+            ),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'btn btn-sm',
+                onClick: () => app.exitCycleInspection?.({ goTracker: true })
+              },
+              tr ? '← Aktif Döngülere Dön' : '← Back to Tracker'
+            ),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'btn btn-sm btn-ghost',
+                onClick: () => app.exitCycleInspection?.({ goTracker: false })
+              },
+              tr ? '✕ Canlı Masaya Dön' : '✕ Exit Inspection'
+            )
+          )
+        );
+      } else {
+        inspectBanner.classList.add('hidden');
+      }
+    }
+
+    // Toggle Single vs Full Multi-Item Basket Trade Desk UI
     const deskBanner = document.getElementById('deskBasketBanner');
     const deskSummaryEl = document.getElementById('deskBasketSummaryText');
     const deskMatchBtn = document.getElementById('deskBasketMatchCapBtn');
@@ -2996,7 +3402,11 @@ export function initCalculatorView(app) {
     const l1BasketHost = document.getElementById('leg1BasketDeskHost');
     const l2BasketHost = document.getElementById('leg2BasketDeskHost');
 
-    if (deskBanner) deskBanner.classList.toggle('hidden', !isBasketActive);
+    if (deskBanner) deskBanner.classList.toggle('hidden', !isBasketActive || isInspect);
+    const trackBtnEl = document.getElementById('trackCycleBtn');
+    if (trackBtnEl) trackBtnEl.classList.toggle('hidden', isInspect);
+    const optLeg1BtnEl = document.getElementById('optimizeForLeg1Btn');
+    if (optLeg1BtnEl) optLeg1BtnEl.classList.toggle('hidden', isInspect);
     if (l1Single) l1Single.classList.toggle('hidden', isBasketActive);
     if (l2Single) l2Single.classList.toggle('hidden', isBasketActive);
     if (l1BasketHost) l1BasketHost.classList.toggle('hidden', !isBasketActive);
@@ -3017,8 +3427,8 @@ export function initCalculatorView(app) {
           : `Match Budget (${money(bd.totalSpent1 + c1.buyReserveUsd)})`;
       }
       if (rebuildBasketDom) {
-        renderDeskBasketLeg('leg1BasketDeskHost', 1, bd.leg1, bd.totalSpent1);
-        renderDeskBasketLeg('leg2BasketDeskHost', 2, bd.leg2, bd.totalSteamSpent2);
+        renderDeskBasketLeg('leg1BasketDeskHost', 1, bd.leg1, bd.totalSpent1, { isInspect, deskCtx: desk });
+        renderDeskBasketLeg('leg2BasketDeskHost', 2, bd.leg2, bd.totalSteamSpent2, { isInspect, deskCtx: desk });
       } else {
         bd.leg1.forEach((ev, idx) => {
           const elSub = document.getElementById(`deskBSub_1_${idx}`);
@@ -3057,17 +3467,17 @@ export function initCalculatorView(app) {
 
     // Preview wells + Pareto Leg 2 quick switcher + live CSFloat/Steam volume verification (Single & Basket Mode!)
     if (!isBasketActive) {
-      renderSkinPreview('leg1PreviewWell', s.leg1.name, 1);
-      renderSkinPreview('leg2PreviewWell', s.leg2.name, 2);
+      renderSkinPreview('leg1PreviewWell', desk.leg1.name, 1);
+      renderSkinPreview('leg2PreviewWell', desk.leg2.name, 2);
       renderLeg2SmartExits(item1Obj);
     }
 
     const deskVerifyNames = isBasketActive
-      ? Array.from(new Set([...s.activeBasket.leg1.map((l) => l.name), ...s.activeBasket.leg2.map((l) => l.name)])).slice(0, 6)
-      : [s.leg1.name, s.leg2.name].filter(Boolean);
-    const mktDesk = s.marketplace;
+      ? Array.from(new Set([...desk.activeBasket.leg1.map((l) => l.name), ...desk.activeBasket.leg2.map((l) => l.name)])).slice(0, 6)
+      : [desk.leg1.name, desk.leg2.name].filter(Boolean);
+    const mktDesk = desk.marketplace;
     const verifyKey = `${mktDesk}:${deskVerifyNames.join('|')}`;
-    if (deskVerifyNames.length > 0 && verifyKey !== lastSteamVerifyKey && app.items.length > 0) {
+    if (!isInspect && deskVerifyNames.length > 0 && verifyKey !== lastSteamVerifyKey && app.items.length > 0) {
       lastSteamVerifyKey = verifyKey;
       app.market.verifySteamLive(deskVerifyNames, app.items, mktDesk).then((res) => {
         if (res && Object.keys(res).length > 0) {
@@ -3114,8 +3524,8 @@ export function initCalculatorView(app) {
     wallet.className = `metric-cell-val ${c1.steamWallet < -0.005 ? 'txt-crimson' : 'txt-gold'}`;
 
     // Timeline Strip
-    const l1KindTxt = isBasketActive ? ` • ${s.activeBasket.leg1.length} ${tr ? 'çeşit' : 'items'}` : '';
-    const l2KindTxt = isBasketActive ? ` • ${s.activeBasket.leg2.length} ${tr ? 'çeşit' : 'items'}` : '';
+    const l1KindTxt = isBasketActive ? ` • ${desk.activeBasket.leg1.length} ${tr ? 'çeşit' : 'items'}` : '';
+    const l2KindTxt = isBasketActive ? ` • ${desk.activeBasket.leg2.length} ${tr ? 'çeşit' : 'items'}` : '';
     document.getElementById('tlDay0Main').textContent = `${money(c1.spentM1)} (${c1.q1} ${t('leg.units')}${l1KindTxt})`;
     document.getElementById('tlDay0Sub').textContent = `${t('tl.leftover')}: ${money(c1.cashLeftAfterLeg1)}`;
     document.getElementById('tlDay7Main').textContent = `${money(c1.steamAfterLeg1)} Steam Net`;
@@ -3131,11 +3541,11 @@ export function initCalculatorView(app) {
       ? `${money(d.netS1, false, 2)} (${tr ? 'ort.' : 'avg'})`
       : money(d.netS1, false, 4);
     document.getElementById('outSteamFeeInfo').textContent =
-      s.steamFeeMode === 'EXACT_VALVE'
+      desk.steamFeeMode === 'EXACT_VALVE'
         ? `${fmtPct(d.exactSteamDetail.effectiveFeePct, false)} (${money(d.exactSteamDetail.totalFeeUsd)})`
-        : s.steamFeeMode === 'DIV_115'
+        : desk.steamFeeMode === 'DIV_115'
           ? `${fmtPct(13.04, false)} (÷1.15)`
-          : `${fmtPct(s.steamCustomFeePct, false)} (${tr ? 'Özel' : 'Custom'})`;
+          : `${fmtPct(desk.steamCustomFeePct, false)} (${tr ? 'Özel' : 'Custom'})`;
 
     document.getElementById('outQ1').textContent = `${c1.q1} ${t('leg.units')}${l1KindTxt} (${t('leg.left')}: ${money(c1.cashLeftAfterLeg1)})`;
     document.getElementById('outSteamBal1').textContent = money(c1.steamAfterLeg1);
@@ -3145,7 +3555,7 @@ export function initCalculatorView(app) {
 
     // Steam Min-Fee Trap Warning
     const feeTrapBanner = document.getElementById('steamMinFeeBanner');
-    if (s.steamFeeMode === 'EXACT_VALVE' && d.pS1Usd > 0 && d.exactSteamDetail.isMinFeeTrap) {
+    if (desk.steamFeeMode === 'EXACT_VALVE' && d.pS1Usd > 0 && d.exactSteamDetail.isMinFeeTrap) {
       feeTrapBanner.classList.remove('hidden');
       document.getElementById('steamMinFeeDetail').textContent = tr
         ? `Bu fiyat seviyesinde Steam'in minimum $0.01+$0.01 kesinti kuralı efektif komisyonu %${d.exactSteamDetail.effectiveFeePct.toFixed(2)} seviyesine çıkarıyor!`
@@ -3200,11 +3610,11 @@ export function initCalculatorView(app) {
         pS1Usd: d.pS1Usd,
         pS2Usd: d.pS2Usd,
         pM2Usd: d.pM2Usd,
-        buyFeePct: s.buyFeePct,
-        sellFeePct: s.sellFeePct,
-        withdrawFeePct: s.withdrawFeePct,
-        steamFeeMode: s.steamFeeMode,
-        steamCustomFeePct: s.steamCustomFeePct
+        buyFeePct: desk.buyFeePct,
+        sellFeePct: desk.sellFeePct,
+        withdrawFeePct: desk.withdrawFeePct,
+        steamFeeMode: desk.steamFeeMode,
+        steamCustomFeePct: desk.steamCustomFeePct
       });
       renderSensitivityHeatmap(heatCanvas, heatTip, matrix);
     };
