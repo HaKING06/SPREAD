@@ -3341,7 +3341,14 @@ export function initCalculatorView(app) {
                 snap.exactPrices
                   ? (tr ? '✓ Kayıt Anı Birebir Fiyatlar' : '✓ Exact Saved-Date Prices')
                   : (tr ? 'ℹ Eski Kayıt (Referans Fiyatlarla Yeniden Kuruldu)' : 'ℹ Legacy Record (Reconstructed from Reference Prices)')
-              )
+              ),
+              snap.simulatedLiveExit
+                ? el(
+                  'span',
+                  { className: 'pill pill-ice' },
+                  tr ? '🕒 Esnek Çıkış · 2. Adım Bugünün Canlı Önerisiyle Simüle Ediliyor' : '🕒 Flexible Exit · Step 2 Simulated with Today’s Live Pick'
+                )
+                : null
             ),
             el(
               'div',

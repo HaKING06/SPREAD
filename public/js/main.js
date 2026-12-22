@@ -7,7 +7,7 @@ import { MAX_ENTRY_PRODUCTS, MAX_EXIT_PRODUCTS } from './core/sale-capacity.js';
 import { MARKETPLACES } from './core/config.js';
 import { el } from './core/security.js';
 import { evaluateItemMetrics, findOptimalPairs } from './core/math-engine.js';
-import { rebalanceBasketLeg } from './core/basket-optimizer.js';
+import { rebalanceBasketLeg, recommendLiveExitsForSteamWallet } from './core/basket-optimizer.js';
 import { detectInitialLanguage, isTr, setLang, t } from './core/i18n.js';
 import {
   parseSharedSetupFromUrl,
@@ -635,12 +635,37 @@ class SpreadApp {
     };
 
     let snapshot = null;
-    if (cycle.deskSnapshot?.leg1?.length && cycle.deskSnapshot?.leg2?.length) {
+    const isDeferred = Boolean(cycle.exitDeferred || cycle.deskSnapshot?.exitDeferred);
+    if (cycle.deskSnapshot?.leg1?.length && (cycle.deskSnapshot?.leg2?.length || isDeferred)) {
+      let l2Rows = (cycle.deskSnapshot.leg2 || []).map((l) => ({ ...l }));
+      let simulatedLiveExit = false;
+      if (l2Rows.length === 0) {
+        const walletUsd =
+          Number(cycle.actualSteamUsd || cycle.deskSnapshot.actualSteamUsd || cycle.deskSnapshot.totalSteamNetUsd) ||
+          cycle.deskSnapshot.leg1.reduce((acc, r) => acc + (Number(r.qty) || 0) * (Number(r.steamUsd) || 0) * 0.8696, 0);
+        const liveTop = recommendLiveExitsForSteamWallet(
+          this.items,
+          walletUsd,
+          evalOpts,
+          cycle.deskSnapshot.leg1.map((r) => r.name)
+        )[0];
+        if (liveTop?.lines?.length) {
+          l2Rows = liveTop.lines.map((l) => ({
+            name: l.name,
+            qty: l.qty,
+            steamUsd: l.steamUsd,
+            marketUsd: l.marketUsd,
+            img: l.img
+          }));
+          simulatedLiveExit = true;
+        }
+      }
       snapshot = {
         ...cycle.deskSnapshot,
         exactPrices: cycle.deskSnapshot.exactPrices !== false,
+        simulatedLiveExit,
         leg1: cycle.deskSnapshot.leg1.map((l) => ({ ...l })),
-        leg2: cycle.deskSnapshot.leg2.map((l) => ({ ...l }))
+        leg2: l2Rows
       };
     } else {
       // Graceful fallback for older cycles tracked before deskSnapshot was introduced
@@ -702,6 +727,16 @@ class SpreadApp {
     } else {
       this.views.calculator?.render();
     }
+  }
+
+  openDeskWithBudget(budgetUsd) {
+    const cap = Math.max(1, Math.round((Number(budgetUsd) || 0) * 100) / 100);
+    this.inspectedCycle = null;
+    this.settings.capitalUsd = cap;
+    this.settings.activeBasket = null;
+    this.saveSettings();
+    this.switchTab('calculator', { forceRender: true });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   applyInspectedCycleWithLivePrices() {
@@ -1147,6 +1182,7 @@ class SpreadApp {
         this.shareSupport?.closeSupport();
         this.shareSupport?.closeFilterGuide();
         document.getElementById('completeCycleModal')?.classList.add('hidden');
+        document.getElementById('editCycleModal')?.classList.add('hidden');
         return;
       }
       if (!inInput) {

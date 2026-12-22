@@ -81,8 +81,9 @@ function validateCycleBasketItems(arr) {
 function validateDeskSnapshot(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const leg1 = validateCycleBasketItems(raw.leg1);
-  const leg2 = validateCycleBasketItems(raw.leg2);
-  if (!leg1 || !leg2) return null;
+  const leg2 = validateCycleBasketItems(raw.leg2) || [];
+  const exitDeferred = Boolean(raw.exitDeferred);
+  if (!leg1 || (!exitDeferred && leg2.length === 0)) return null;
   const savedTs = Date.parse(raw.savedAt);
   const marketplace = raw.marketplace === 'YOUPIN' ? 'YOUPIN' : 'CSFLOAT';
   const steamFeeMode = ['EXACT_VALVE', 'DIV_115', 'CUSTOM'].includes(raw.steamFeeMode)
@@ -97,9 +98,15 @@ function validateDeskSnapshot(raw) {
       EUR: clampNumber(fxIn.EUR, 0.05, 100, 0)
     }
     : null;
+  const actualSteamUsd =
+    raw.actualSteamUsd !== null && raw.actualSteamUsd !== undefined && Number(raw.actualSteamUsd) > 0
+      ? Math.round(clampNumber(raw.actualSteamUsd, 0.01, 10000000, 0) * 100) / 100
+      : null;
   return {
     savedAt: Number.isFinite(savedTs) ? new Date(savedTs).toISOString() : new Date().toISOString(),
     exactPrices: raw.exactPrices !== false,
+    exitDeferred,
+    actualSteamUsd,
     marketplace,
     capitalUsd: clampNumber(raw.capitalUsd, 0.01, 1000000, 100),
     buyFeePct: clampNumber(raw.buyFeePct, 0, 50, 0),
@@ -177,10 +184,22 @@ export function validateCycleRecord(raw) {
   const phaseTs = Date.parse(raw.phaseStartedAt);
   const nowIso = new Date().toISOString();
 
+  const plannedCapitalUsd =
+    raw.plannedCapitalUsd !== null && raw.plannedCapitalUsd !== undefined && Number(raw.plannedCapitalUsd) > 0
+      ? Math.round(clampNumber(raw.plannedCapitalUsd, 0.01, 1000000, 0) * 100) / 100
+      : null;
+  const actualSteamUsd =
+    raw.actualSteamUsd !== null && raw.actualSteamUsd !== undefined && Number(raw.actualSteamUsd) > 0
+      ? Math.round(clampNumber(raw.actualSteamUsd, 0.01, 10000000, 0) * 100) / 100
+      : null;
+
   return {
     id,
     marketplace: raw.marketplace === 'YOUPIN' ? 'YOUPIN' : 'CSFLOAT',
     capitalUsd: clampNumber(raw.capitalUsd, 0.01, 1000000, 100),
+    plannedCapitalUsd,
+    actualSteamUsd,
+    exitDeferred: Boolean(raw.exitDeferred),
     item1Name: cleanText(raw.item1Name || '1. Yön Eşyası', 260),
     item1Img: cleanText(raw.item1Img || '', 260),
     qty1: Math.floor(clampNumber(raw.qty1, 0, 100000, 0)),

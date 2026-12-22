@@ -2998,6 +2998,281 @@ function inferCatFallback(name) {
   return 'Skin';
 }
 
+/**
+ * SPREAD V14.2 — Auto-fit an existing Step 2 exit list into an updated Steam wallet balance
+ * (e.g. after partial-fill reduction on Step 1). Scales quantities proportionally, drops
+ * unaffordable items (qty === 0), and guarantees zero Steam overrun.
+ */
+export function autoFitLeg2ToSteamWallet(leg2Lines, targetSteamUsd, opts, findItemFn) {
+  const wallet = Math.max(0, Number(targetSteamUsd) || 0);
+  if (!Array.isArray(leg2Lines) || leg2Lines.length === 0 || wallet <= 0) {
+    return {
+      kept: [],
+      dropped: Array.isArray(leg2Lines) ? leg2Lines.map((x) => ({ ...x })) : [],
+      usedSteamUsd: 0,
+      leftoverSteamUsd: cents(wallet),
+      totalCashReturnUsd: 0
+    };
+  }
+
+  const sellFee = Number(opts?.sellFeePct) || 0;
+  const withdrawFee = Number(opts?.withdrawFeePct) || 0;
+
+  // Separate immediately unaffordable items (> entire wallet) from affordable items
+  const affordable = [];
+  const dropped = [];
+  for (const row of leg2Lines) {
+    const sUsd = Math.max(0.01, Number(row.steamUsd) || 0);
+    if (sUsd > wallet + 1e-8) {
+      dropped.push({ ...row });
+    } else {
+      affordable.push({ ...row, steamUsd: sUsd, marketUsd: Math.max(0.01, Number(row.marketUsd) || 0.01) });
+    }
+  }
+
+  if (affordable.length === 0) {
+    return { kept: [], dropped, usedSteamUsd: 0, leftoverSteamUsd: cents(wallet), totalCashReturnUsd: 0 };
+  }
+
+  // Use a synthetic single-line Leg 1 whose exact net Steam equals `wallet` so rebalanceBasketLeg runs identically
+  const synthL1 = [{ name: '__wallet__', qty: 1, marketUsd: 1, steamUsd: wallet }];
+  const fakeOpts = { ...opts, steamFeeMode: 'CUSTOM', steamCustomFeePct: 0, fillRemainingBudget: true };
+  let scaled = rebalanceBasketLeg(synthL1, affordable, 2, Math.max(1, wallet), fakeOpts, findItemFn);
+
+  // Move any item that ended up at qty === 0 to dropped and refill remaining items cleanly
+  const stillZero = scaled.filter((x) => (Number(x.qty) || 0) <= 0);
+  if (stillZero.length > 0 && stillZero.length < scaled.length) {
+    for (const z of stillZero) dropped.push(z);
+    const survivors = scaled.filter((x) => (Number(x.qty) || 0) > 0);
+    scaled = rebalanceBasketLeg(synthL1, survivors, 2, Math.max(1, wallet), fakeOpts, findItemFn);
+  }
+
+  const kept = scaled.filter((x) => (Number(x.qty) || 0) > 0);
+  if (kept.length === 0) {
+    // Fallback: buy as many units as fit of the cheapest affordable item
+    const cheapest = [...affordable].sort((a, b) => a.steamUsd - b.steamUsd)[0];
+    const q = Math.floor((wallet + 1e-8) / cheapest.steamUsd);
+    if (q >= 1) {
+      kept.push({ ...cheapest, qty: q });
+      for (const a of affordable) {
+        if (a !== cheapest) dropped.push(a);
+      }
+    }
+  }
+
+  let usedSteamUsd = 0;
+  let totalCashReturnUsd = 0;
+  for (const row of kept) {
+    usedSteamUsd += row.qty * row.steamUsd;
+    totalCashReturnUsd += row.qty * calcNetSellUsd(row.marketUsd, sellFee, withdrawFee);
+  }
+
+  return {
+    kept,
+    dropped,
+    usedSteamUsd: cents(usedSteamUsd),
+    leftoverSteamUsd: cents(Math.max(0, wallet - usedSteamUsd)),
+    totalCashReturnUsd: cents(totalCashReturnUsd)
+  };
+}
+
+/**
+ * SPREAD V14.2 — Live Steam-Wallet Exit Recommender (Today's Economy Advisor)
+ * Given ANY exact Steam Wallet balance (e.g. $16.85 after selling Step 1 on Steam),
+ * returns up to 3 distinct, actionable live exit plans (Best Cash Mix, Single Clean Exit, Fastest Tier-A).
+ */
+export function recommendLiveExitsForSteamWallet(items, steamWalletUsd, opts, excludeNames = []) {
+  const wallet = Number(steamWalletUsd) || 0;
+  if (!Array.isArray(items) || items.length === 0 || wallet < 0.5) return [];
+
+  const isCSFloat = opts?.marketplace !== 'YOUPIN';
+  const sellFee = Number(opts?.sellFeePct) || (isCSFloat ? 2 : 1);
+  const withdrawFee = Number(opts?.withdrawFeePct) || 0;
+  const blocked = new Set((excludeNames || []).map((n) => String(n || '').trim().toLowerCase()));
+
+  const minUnitUsd = wallet >= 400 ? 3.5 : wallet >= 80 ? 1.0 : wallet >= 20 ? 0.45 : 0.15;
+  const pool = [];
+
+  for (const item of items) {
+    if (!item || item.sEst || item.st || item.sv || item.isGem || item.phPrem) continue;
+    const key = bookKey(item);
+    if (blocked.has(key) || blocked.has(String(item.n || '').trim().toLowerCase())) continue;
+    const qDepth = Number(item.q) || 0;
+    if (isCSFloat && qDepth < 12) continue;
+    if (item.c === 'Capsule' && (item.v7 || 0) < 30 && (item.st7 || 0) < 30) continue;
+
+    const m = evaluateItemMetrics(item, opts);
+    if (!m.hasValidMarket || m.isSpiky) continue;
+    const vel = computeVelocityProfile(item, opts?.marketplace || 'CSFLOAT', 2);
+    if (vel.tier !== 'A' && vel.tier !== 'B') continue;
+    if (isRareTradeItem(item) && (wallet < 900 || vel.sold7d < 6)) continue;
+    if (vel.bidAskPct > 0 && vel.bidAskPct < (isCSFloat ? 85 : 88)) continue;
+    if (m.leg2LossPct < 0.5 || m.leg2LossPct > 18.0) continue;
+    if (m.steamUsd < minUnitUsd || m.steamUsd > wallet + 1e-8) continue;
+
+    const saleCap = getSaleCapacity(item, opts?.marketplace || 'CSFLOAT', 2);
+    if (saleCap.qty <= 0) continue;
+
+    const netSellUsd = calcNetSellUsd(m.marketSellUsd, sellFee, withdrawFee);
+    if (netSellUsd <= 0) continue;
+
+    pool.push({
+      item,
+      m,
+      vel,
+      steamUsd: cents(m.steamUsd),
+      marketUsd: cents(m.marketSellUsd),
+      netSellUsd,
+      lossPct: Math.round(m.leg2LossPct * 100) / 100,
+      maxQty: Math.min(saleCap.qty, Math.floor((wallet + 1e-8) / m.steamUsd)),
+      score: -m.leg2LossPct + (vel.tier === 'A' ? 2.4 : 0) + (vel.bidAskPct >= 92 ? 1.2 : 0)
+    });
+  }
+
+  if (pool.length === 0) return [];
+
+  const packPlan = (id, tag, title, pickedLines) => {
+    const lines = pickedLines.filter((l) => l.qty > 0).map((l) => ({
+      name: l.item.n,
+      qty: l.qty,
+      steamUsd: l.steamUsd,
+      marketUsd: l.marketUsd,
+      img: l.item.img || '',
+      lossPct: l.lossPct,
+      netSellUsd: l.netSellUsd,
+      spentSteamUsd: cents(l.qty * l.steamUsd),
+      cashReturnUsd: cents(l.qty * l.netSellUsd),
+      vel: l.vel
+    }));
+    if (lines.length === 0) return null;
+    const totalSteamSpentUsd = cents(lines.reduce((a, l) => a + l.spentSteamUsd, 0));
+    const totalCashReturnUsd = cents(lines.reduce((a, l) => a + l.cashReturnUsd, 0));
+    const totalQty = lines.reduce((a, l) => a + l.qty, 0);
+    const leftoverSteamUsd = cents(Math.max(0, wallet - totalSteamSpentUsd));
+    const avgLossPct = totalSteamSpentUsd > 0 ? Math.round((1 - totalCashReturnUsd / totalSteamSpentUsd) * 10000) / 100 : 100;
+    return {
+      id,
+      tag,
+      title,
+      lines,
+      totalQty,
+      totalSteamSpentUsd,
+      leftoverSteamUsd,
+      totalCashReturnUsd,
+      avgLossPct
+    };
+  };
+
+  // Strategy 1: Best Cash Return Multi-Item Mix (up to 3 distinct items greedily filling Steam wallet)
+  const byBestYield = [...pool].sort((a, b) => b.score - a.score);
+  let rem1 = wallet;
+  const mixPicked = [];
+  const usedMixNames = new Set();
+  for (let slot = 0; slot < 3 && rem1 >= minUnitUsd; slot++) {
+    // Pick candidate maximizing net cash from remaining wallet (preferring low loss & high utilization)
+    let bestCand = null;
+    let bestVal = -Infinity;
+    for (const c of byBestYield.slice(0, 45)) {
+      if (usedMixNames.has(c.item.n)) continue;
+      if (c.steamUsd > rem1 + 1e-8) continue;
+      const capQ = Math.min(c.maxQty, Math.floor((rem1 + 1e-8) / c.steamUsd));
+      if (capQ <= 0) continue;
+      const targetQ = slot === 0 && wallet >= 40 ? Math.max(1, Math.min(capQ, Math.floor((rem1 * 0.65) / c.steamUsd) || capQ)) : capQ;
+      const cashGain = targetQ * c.netSellUsd;
+      const val = cashGain * (1 - c.lossPct / 100) + (c.vel.tier === 'A' ? 0.08 * rem1 : 0);
+      if (val > bestVal) {
+        bestVal = val;
+        bestCand = { ...c, qty: targetQ };
+      }
+    }
+    if (!bestCand) break;
+    usedMixNames.add(bestCand.item.n);
+    mixPicked.push(bestCand);
+    rem1 = Math.max(0, rem1 - bestCand.qty * bestCand.steamUsd);
+  }
+  // Top off remaining pennies/dollars across already picked mix items if space left
+  for (const row of mixPicked) {
+    while (row.qty < row.maxQty && row.steamUsd <= rem1 + 1e-8) {
+      row.qty += 1;
+      rem1 -= row.steamUsd;
+    }
+  }
+
+  // Strategy 2: Single Clean Exit (1 skin, highest cash return)
+  let bestSingle = null;
+  let bestSingleCash = -1;
+  for (const c of byBestYield.slice(0, 50)) {
+    const q = Math.min(c.maxQty, Math.floor((wallet + 1e-8) / c.steamUsd));
+    if (q <= 0) continue;
+    const cash = q * c.netSellUsd;
+    if (cash > bestSingleCash) {
+      bestSingleCash = cash;
+      bestSingle = { ...c, qty: q };
+    }
+  }
+
+  // Strategy 3: Fastest Tier-A Liquidity Exit
+  const tierAPool = pool
+    .filter((c) => c.vel.tier === 'A')
+    .sort((a, b) => (b.vel.mktVol || 0) - (a.vel.mktVol || 0) || a.lossPct - b.lossPct);
+  let rem3 = wallet;
+  const fastPicked = [];
+  const usedFast = new Set();
+  for (let slot = 0; slot < 2 && rem3 >= minUnitUsd; slot++) {
+    let pick = null;
+    let bestFastScore = -Infinity;
+    for (const c of tierAPool.slice(0, 35)) {
+      if (usedFast.has(c.item.n)) continue;
+      if (c.steamUsd > rem3 + 1e-8) continue;
+      const q = Math.min(c.maxQty, Math.floor((rem3 + 1e-8) / c.steamUsd));
+      if (q <= 0) continue;
+      const util = (q * c.steamUsd) / Math.max(0.01, rem3);
+      const sc = util * 10 - c.lossPct * 0.65 + Math.log10(Math.max(10, c.vel.mktVol || 10)) * 2;
+      if (sc > bestFastScore) {
+        bestFastScore = sc;
+        pick = { ...c, qty: q };
+      }
+    }
+    if (!pick) break;
+    usedFast.add(pick.item.n);
+    fastPicked.push(pick);
+    rem3 = Math.max(0, rem3 - pick.qty * pick.steamUsd);
+  }
+
+  const results = [];
+  const seen = new Set();
+  const push = (plan) => {
+    if (!plan) return;
+    const sig = plan.lines.map((l) => `${l.name}:${l.qty}`).sort().join('|');
+    if (seen.has(sig)) return;
+    seen.add(sig);
+    results.push(plan);
+  };
+
+  push(packPlan(
+    'BEST_MIX',
+    bi('BEST LIVE CASHOUT', 'EN YÜKSEK NAKİT'),
+    bi('Highest net cash return at today’s live prices', 'Bugünün canlı ekonomisinde en yüksek nakit dönüşü'),
+    mixPicked
+  ));
+  if (bestSingle) {
+    push(packPlan(
+      'SINGLE_CLEAN',
+      bi('SINGLE SKIN EXIT', 'TEKLİ TEMİZ ÇIKIŞ'),
+      bi('Minimal clicks — 1 liquid skin exit', 'Tek ürünle en sade nakit çıkışı'),
+      [bestSingle]
+    ));
+  }
+  push(packPlan(
+    'FAST_LIQUID',
+    bi('FASTEST TIER-A', 'EN HIZLI SATIŞ (TİER A)'),
+    bi('Highest 24h/7d sales velocity for rapid cashout', 'En hızlı nakde dönen yüksek hacimli çıkış'),
+    fastPicked
+  ));
+
+  return results;
+}
+
 export function scanCashPairs(items,opts,cap,filters,accept) {
   searchBasketAtBudget(items,opts,cap,{...filters,pairScreen:accept},true);
 }

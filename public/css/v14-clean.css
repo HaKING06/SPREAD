@@ -1474,3 +1474,320 @@ body {
     text-align: left;
   }
 }
+
+/* ========================================================================== */
+/* ACTIVE CYCLE EDITOR MODAL, BUDGET SPLITTER & LIVE ECONOMY GUIDE (V14.2)    */
+/* ========================================================================== */
+.cycle-edit-modal-card {
+  max-width: 820px;
+  width: min(96vw, 820px);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.cycle-edit-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 16px;
+}
+
+.cycle-edit-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cycle-edit-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cycle-edit-kpi {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hair);
+  background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cycle-edit-kpi-lbl {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.cycle-edit-kpi strong {
+  font-size: 15px;
+  line-height: 1.25;
+}
+
+.cycle-edit-kpi small {
+  font-size: 11px;
+}
+
+.split-cash-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--gold-border);
+  border-left: 3px solid var(--gold);
+  background: linear-gradient(90deg, rgba(244, 190, 28, 0.11), rgba(16, 224, 136, 0.04) 65%, var(--bg-inset));
+}
+
+.split-cash-banner.is-warn {
+  border-color: var(--amber-border);
+  border-left-color: var(--amber);
+}
+
+.split-cash-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 260px;
+}
+
+.split-cash-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.cycle-edit-section {
+  padding: 13px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hair);
+  border-top: 2px solid var(--mint-border);
+  background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cycle-edit-section.is-gold {
+  border-top-color: var(--gold-border);
+}
+
+.cycle-edit-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cycle-edit-sec-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cycle-edit-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cycle-edit-item-row {
+  padding: 10px 11px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hair);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cycle-edit-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cycle-edit-item-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.cycle-edit-item-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cycle-edit-item-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cycle-edit-inputs-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cycle-edit-inputs-3 .desk-basket-field span {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  display: block;
+  margin-bottom: 3px;
+}
+
+.cycle-edit-inputs-3 .input {
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+
+.cycle-edit-add-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cycle-edit-search-results {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cycle-edit-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hair);
+  background: var(--bg-surface);
+}
+
+.cycle-edit-l2-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cycle-edit-deferred-note {
+  padding: 10px 12px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--ice-border);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.cycle-edit-live-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--mint-border);
+  background: linear-gradient(180deg, rgba(16, 224, 136, 0.065), var(--bg-surface) 75%);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.cycle-edit-live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 9px;
+}
+
+.cycle-edit-live-card {
+  padding: 10px 11px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-hair);
+  background: var(--bg-inset);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+}
+
+.cycle-edit-live-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cycle-edit-live-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-top: 1px dashed var(--border-hair);
+  border-bottom: 1px dashed var(--border-hair);
+}
+
+.cycle-edit-live-line {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 11px;
+}
+
+/* Tracker Card Live Economy Panel (for Deferred / Flexible Exit Cycles) */
+.tracker-live-exit-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ice-border);
+  border-left: 3px solid var(--ice);
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.09), rgba(16, 224, 136, 0.04) 70%, var(--bg-inset));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tracker-live-exit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .cycle-edit-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .cycle-edit-kpi-grid,
+  .cycle-edit-inputs-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .split-cash-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .split-cash-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}

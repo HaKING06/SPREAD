@@ -10,8 +10,11 @@
 
 import { MARKETPLACES, SEVEN_DAYS_MS, buildImageUrl } from '../core/config.js';
 import { cleanText, clearNode, el } from '../core/security.js';
+import { calcNetSteamUsd } from '../core/math-engine.js';
+import { recommendLiveExitsForSteamWallet } from '../core/basket-optimizer.js';
 import { fmtCountdown, fmtMoneyFromUsd, fmtPct, fmtShortDate, fromUsd, toUsd } from '../core/formatters.js';
 import { isTr, t } from '../core/i18n.js';
+import { initCycleEditorModal } from './cycle-editor-modal.js';
 
 export function initTrackerView(app) {
   let statusFilter = 'ALL'; // 'ALL' | 'ACTIVE' | 'DONE'
@@ -22,6 +25,7 @@ export function initTrackerView(app) {
   const actualEndInput = document.getElementById('actualEndAmountInput');
   const actualNoteInput = document.getElementById('actualCycleNoteInput');
   const completeSummaryEl = document.getElementById('completeCycleSummary');
+  const cycleEditor = initCycleEditorModal(app, () => render());
 
   function openCompleteModal(cycle) {
     completingCycleId = cycle.id;
@@ -105,10 +109,55 @@ export function initTrackerView(app) {
     let realizedProfitUsd = 0;
     let readyCount = 0;
 
+    const computeCycleLiveEstimate = (c) => {
+      if (!c.exitDeferred || c.phase === 3) return null;
+      const snap = c.deskSnapshot;
+      const mktId = snap?.marketplace || c.marketplace || 'CSFLOAT';
+      const leg1Rows = snap?.leg1?.length ? snap.leg1 : c.basketLeg1 || [];
+      const steamFeeMode = snap?.steamFeeMode || 'EXACT_VALVE';
+      const steamCustomFeePct = snap?.steamCustomFeePct ?? 13.04;
+      const calcSteam = leg1Rows.reduce(
+        (acc, r) => acc + (Number(r.qty) || 0) * calcNetSteamUsd(Number(r.steamUsd) || 0, steamFeeMode, steamCustomFeePct),
+        0
+      );
+      const steamWalletUsd =
+        Number(c.actualSteamUsd || snap?.actualSteamUsd) > 0
+          ? Number(c.actualSteamUsd || snap?.actualSteamUsd)
+          : calcSteam > 0
+            ? calcSteam
+            : Number(snap?.totalSteamNetUsd) || 0;
+      if (steamWalletUsd < 0.5) return { steamWalletUsd: 0, plan: null, endUsd: c.capitalUsd, profitUsd: 0, roiPct: 0 };
+
+      const evalOpts = {
+        marketplace: mktId,
+        buyFeePct: snap?.buyFeePct ?? 0,
+        sellFeePct: snap?.sellFeePct ?? (mktId === 'YOUPIN' ? 1 : 2),
+        withdrawFeePct: snap?.withdrawFeePct ?? 0,
+        steamFeeMode,
+        steamCustomFeePct,
+        useBuyOrderForLeg2: Boolean(snap?.useBuyOrderForLeg2),
+        conservativeSteamPrice: app.settings.conservativeSteamPrice
+      };
+      const topPlan = recommendLiveExitsForSteamWallet(
+        app.items,
+        steamWalletUsd,
+        evalOpts,
+        leg1Rows.map((r) => r.name)
+      )[0] || null;
+      const unusedCash = Math.max(0, Number(snap?.leftoverCashUsd) || 0);
+      const endUsd = topPlan ? Math.round((unusedCash + topPlan.totalCashReturnUsd) * 100) / 100 : c.expectedEndUsd;
+      const profitUsd = Math.round((endUsd - c.capitalUsd) * 100) / 100;
+      const roiPct = c.capitalUsd > 0 ? Math.round((profitUsd / c.capitalUsd) * 10000) / 100 : 0;
+      return { steamWalletUsd: Math.round(steamWalletUsd * 100) / 100, plan: topPlan, endUsd, profitUsd, roiPct };
+    };
+
+    const liveEstById = new Map();
     for (const c of app.cycles) {
       if (c.phase < 3) {
         activeCapitalUsd += c.capitalUsd;
-        expectedProfitUsd += c.expectedProfitUsd;
+        const est = computeCycleLiveEstimate(c);
+        if (est) liveEstById.set(c.id, est);
+        expectedProfitUsd += est?.plan ? est.profitUsd : c.expectedProfitUsd;
         const elapsed = now - new Date(c.phaseStartedAt).getTime();
         if (elapsed >= SEVEN_DAYS_MS) readyCount += 1;
       } else {
@@ -191,14 +240,26 @@ export function initTrackerView(app) {
         badgeTxt = tr ? 'Tamamlandı' : 'Completed';
       }
 
-      const displayProfit = c.phase === 3 && c.actualProfitUsd !== null ? c.actualProfitUsd : c.expectedProfitUsd;
-      const displayEnd = c.phase === 3 && c.actualEndUsd !== null ? c.actualEndUsd : c.expectedEndUsd;
+      const liveEst = liveEstById.get(c.id) || null;
+      const displayProfit = c.phase === 3 && c.actualProfitUsd !== null
+        ? c.actualProfitUsd
+        : liveEst?.plan
+          ? liveEst.profitUsd
+          : c.expectedProfitUsd;
+      const displayEnd = c.phase === 3 && c.actualEndUsd !== null
+        ? c.actualEndUsd
+        : liveEst?.plan
+          ? liveEst.endUsd
+          : c.expectedEndUsd;
       const displayRoi = c.capitalUsd > 0 ? (displayProfit / c.capitalUsd) * 100 : 0;
 
       const leg1Rows = c.deskSnapshot?.leg1?.length ? c.deskSnapshot.leg1 : c.basketLeg1;
-      const leg2Rows = c.deskSnapshot?.leg2?.length ? c.deskSnapshot.leg2 : c.basketLeg2;
+      const leg2Rows = c.exitDeferred ? [] : (c.deskSnapshot?.leg2?.length ? c.deskSnapshot.leg2 : c.basketLeg2);
       const hasMultiBasket = (leg1Rows?.length || 0) > 1 || (leg2Rows?.length || 0) > 1;
       const hasAnyItems = Boolean(leg1Rows?.length || leg2Rows?.length);
+      const splitDiffUsd = c.plannedCapitalUsd && c.plannedCapitalUsd > c.capitalUsd + 0.01
+        ? Math.round((c.plannedCapitalUsd - c.capitalUsd) * 100) / 100
+        : 0;
       const renderBasketChips = (itemsArr, label, cls, isLeg1) =>
         el(
           'div',
@@ -256,6 +317,20 @@ export function initTrackerView(app) {
                   tr ? '📸 Kayıt Fiyatlı' : '📸 Price Snapshot'
                 )
                 : null,
+              c.exitDeferred
+                ? el(
+                  'span',
+                  { className: 'pill pill-ice', style: { fontSize: '10.5px' }, title: tr ? '2. adım çıkış eşyaları Steam satışı sonrası o günün canlı ekonomisiyle seçilecek' : 'Step 2 exits will be chosen using live economy after Steam sale' },
+                  tr ? '🕒 Esnek Çıkış (Satış Sonrası)' : '🕒 Flexible Exit (Post-Sale)'
+                )
+                : null,
+              splitDiffUsd > 0
+                ? el(
+                  'span',
+                  { className: 'pill pill-gold num', style: { fontSize: '10.5px' }, title: tr ? 'Kısmi alım sonrası bütçe bölündü' : 'Capital reduced after partial fill' },
+                  tr ? `✂ ${money(c.plannedCapitalUsd)} → ${money(c.capitalUsd)} (${money(splitDiffUsd)} ayrıldı)` : `✂ ${money(c.plannedCapitalUsd)} → ${money(c.capitalUsd)} (${money(splitDiffUsd)} split)`
+                )
+                : null,
               c.deskSnapshot?.savedFxRates && c.deskSnapshot?.savedCurrency && c.deskSnapshot.savedCurrency !== 'USD' && c.deskSnapshot.savedFxRates[c.deskSnapshot.savedCurrency] > 0
                 ? el(
                   'span',
@@ -293,7 +368,66 @@ export function initTrackerView(app) {
                     'div',
                     { className: 'tracker-basket-box' },
                     leg1Rows?.length ? renderBasketChips(leg1Rows, tr ? '1. ADIM ALIM (KAYIT FİYATI)' : 'STEP 1 BUY (SAVED PRICE)', 'txt-mint', true) : null,
-                    leg2Rows?.length ? renderBasketChips(leg2Rows, tr ? '2. ADIM ÇIKIŞ (KAYIT FİYATI)' : 'STEP 2 EXIT (SAVED PRICE)', 'txt-gold', false) : null
+                    !c.exitDeferred && leg2Rows?.length ? renderBasketChips(leg2Rows, tr ? '2. ADIM ÇIKIŞ (KAYIT FİYATI)' : 'STEP 2 EXIT (SAVED PRICE)', 'txt-gold', false) : null
+                  )
+                  : null,
+                c.exitDeferred && c.phase < 3
+                  ? el(
+                    'div',
+                    { className: 'tracker-live-exit-box' },
+                    el(
+                      'div',
+                      { className: 'tracker-live-exit-head' },
+                      el(
+                        'span',
+                        { className: 'txt-ice', style: { fontWeight: '700', fontSize: '11.5px' } },
+                        tr
+                          ? `📡 Canlı Ekonomi Bilgilendirmesi · ${c.actualSteamUsd ? 'Gerçek Steam Bakiyesi' : 'Hedef Steam Net'}: ${money(liveEst?.steamWalletUsd || 0)}`
+                          : `📡 Live Economy Guide · ${c.actualSteamUsd ? 'Actual Steam Balance' : 'Expected Steam Net'}: ${money(liveEst?.steamWalletUsd || 0)}`
+                      ),
+                      el(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'btn btn-sm btn-mint',
+                          style: { height: '24px', padding: '0 8px', fontSize: '11px' },
+                          onClick: () => cycleEditor.open(c, { advanceToPhase2: true })
+                        },
+                        tr ? '⚡ Bugünün Çıkışını Seç' : '⚡ Pick Today’s Exit'
+                      )
+                    ),
+                    liveEst?.plan
+                      ? el(
+                        'div',
+                        { className: 'tracker-live-exit-body' },
+                        el(
+                          'div',
+                          { className: 'txt-sec num', style: { fontSize: '11.5px' } },
+                          tr
+                            ? `Bugünkü fiyatlarla en mantıklı çıkış (~%${liveEst.plan.avgLossPct.toFixed(1)} kayıp → ${money(liveEst.plan.totalCashReturnUsd)} nakit · tahmini ${money(liveEst.profitUsd, true)}):`
+                            : `Best live exit today (~${liveEst.plan.avgLossPct.toFixed(1)}% loss → ${money(liveEst.plan.totalCashReturnUsd)} cash · est. ${money(liveEst.profitUsd, true)}):`
+                        ),
+                        el(
+                          'div',
+                          { className: 'tracker-basket-pills', style: { marginTop: '4px' } },
+                          liveEst.plan.lines.map((l) =>
+                            el(
+                              'span',
+                              { className: 'tracker-basket-chip num' },
+                              l.img ? el('img', { src: buildImageUrl(l.img), alt: l.name, className: 'tracker-chip-img' }) : null,
+                              el('span', null, `${l.qty}× ${l.name}`),
+                              el('span', { className: 'tracker-chip-price' }, `Steam ${money(l.steamUsd)} → ${mkt.shortName} ${money(l.marketUsd)}`)
+                            )
+                          )
+                        )
+                      )
+                      : el(
+                        'div',
+                        { className: 'txt-muted', style: { fontSize: '11.5px' } },
+                        tr
+                          ? 'Satış sonrası Steam bakiyeni girip o günün en kârlı çıkışını seçebilirsin.'
+                          : 'Enter your Steam balance after selling to pick that day’s best live exit.'
+                      )
                   )
                   : null
               )
@@ -311,13 +445,29 @@ export function initTrackerView(app) {
             el(
               'div',
               { className: 'cycle-stat' },
-              el('div', { className: 'cycle-stat-lbl' }, c.phase === 3 && c.actualEndUsd !== null ? (tr ? 'Gerçekleşen Son' : 'Actual End') : (tr ? 'Hedef Dönüş' : 'Target End')),
+              el(
+                'div',
+                { className: 'cycle-stat-lbl' },
+                c.phase === 3 && c.actualEndUsd !== null
+                  ? (tr ? 'Gerçekleşen Son' : 'Actual End')
+                  : c.exitDeferred
+                    ? (tr ? 'Canlı Tahmin Dönüş' : 'Live Est. Return')
+                    : (tr ? 'Hedef Dönüş' : 'Target End')
+              ),
               el('div', { className: 'cycle-stat-val' }, money(displayEnd))
             ),
             el(
               'div',
               { className: 'cycle-stat' },
-              el('div', { className: 'cycle-stat-lbl' }, c.phase === 3 && c.actualProfitUsd !== null ? (tr ? 'Gerçekleşen Kâr' : 'Realized Profit') : (tr ? 'Beklenen Kâr' : 'Expected Profit')),
+              el(
+                'div',
+                { className: 'cycle-stat-lbl' },
+                c.phase === 3 && c.actualProfitUsd !== null
+                  ? (tr ? 'Gerçekleşen Kâr' : 'Realized Profit')
+                  : c.exitDeferred
+                    ? (tr ? 'Canlı Tahmin Kâr' : 'Live Est. Profit')
+                    : (tr ? 'Beklenen Kâr' : 'Expected Profit')
+              ),
               el(
                 'div',
                 { className: `cycle-stat-val ${displayProfit >= 0 ? 'txt-mint' : 'txt-crimson'}` },
@@ -387,6 +537,20 @@ export function initTrackerView(app) {
           el(
             'div',
             { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+            c.phase < 3
+              ? el(
+                'button',
+                {
+                  type: 'button',
+                  className: 'btn btn-sm btn-mint',
+                  title: tr
+                    ? 'Gerçek alınan adetleri/fiyatları düzenle, bütçeyi böl veya 2. adımı satış sonrasına bırak'
+                    : 'Edit actual bought quantities/prices, split unused budget, or defer Step 2 until sale',
+                  onClick: () => cycleEditor.open(c, { advanceToPhase2: false })
+                },
+                tr ? '✏️ Düzenle' : '✏️ Edit'
+              )
+              : null,
             el(
               'button',
               {
@@ -405,15 +569,11 @@ export function initTrackerView(app) {
                 {
                   type: 'button',
                   className: 'btn btn-primary btn-sm',
-                  onClick: () => {
-                    c.phase = 2;
-                    c.phaseStartedAt = new Date().toISOString();
-                    app.saveCycles();
-                    render();
-                    app.toast(isTr() ? 'Faz 2 başlatıldı (7 günlük dönüş takas kilidi aktif).' : 'Phase 2 started (7-day return trade hold active).');
-                  }
+                  onClick: () => cycleEditor.open(c, { advanceToPhase2: true })
                 },
-                tr ? 'Faz 2’ye Geç →' : 'Advance to Phase 2 →'
+                c.exitDeferred
+                  ? (tr ? '⚡ Çıkışı Seç & Faz 2’ye Geç →' : '⚡ Pick Exit & Start Phase 2 →')
+                  : (tr ? 'Faz 2’ye Geç →' : 'Advance to Phase 2 →')
               )
               : null,
             c.phase === 2
