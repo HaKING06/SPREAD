@@ -97,7 +97,6 @@ body {
 
 .btn-primary:hover {
   box-shadow: 0 4px 16px rgba(244, 190, 28, 0.34);
-  transform: translateY(-1px);
 }
 
 .btn-mint {
@@ -564,7 +563,6 @@ body {
 .v14-mode-tab:hover:not(.is-empty) {
   border-color: var(--border-med);
   background: var(--bg-elevated);
-  transform: translateY(-1px);
 }
 
 .v14-mode-tab.is-selected {

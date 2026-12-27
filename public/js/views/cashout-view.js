@@ -233,7 +233,6 @@ export function initCashoutView(app) {
     }
 
     verifyingAsks = true;
-    renderStudio();
 
     let shifted = false;
     let updatedAny = false;
@@ -266,7 +265,6 @@ export function initCashoutView(app) {
       triggerOptimization(true);
     } else if (updatedAny) {
       renderStudio();
-      renderDesk(true);
     }
   }
 

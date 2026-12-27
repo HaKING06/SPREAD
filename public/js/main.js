@@ -614,6 +614,7 @@ class SpreadApp {
 
     this.saveCycles();
     this.switchTab('tracker');
+    window.scrollTo({ top: 0, behavior: 'auto' });
     this.toast(
       tr
         ? `Doğrudan Steam Nakde Çevir planı (${b2.length} çeşit) Faz 2 olarak takibe alındı.`
