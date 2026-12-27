@@ -938,6 +938,7 @@ async function main() {
     const { renderLiveTicker } = await import('../public/js/views/header-ticker.js');
     const { initScannerView } = await import('../public/js/views/scanner-view.js');
     const { initCalculatorView } = await import('../public/js/views/calculator-view.js');
+    const { initCashoutView } = await import('../public/js/views/cashout-view.js');
     const { initTrackerView } = await import('../public/js/views/tracker-view.js');
     const { initAcademyView } = await import('../public/js/views/academy-view.js');
     const { initAboutView } = await import('../public/js/views/about-view.js');
@@ -959,7 +960,7 @@ async function main() {
       settings: {
         marketplace: 'CSFLOAT', currency: 'USD', buyFeePct: 0, sellFeePct: 2, withdrawFeePct: 0,
         steamFeeMode: 'EXACT_VALVE', steamCustomFeePct: 13.04, useBuyOrderForLeg2: false,
-        conservativeSteamPrice: true, capitalUsd: 200, compoundMode: 'REALISTIC',
+        conservativeSteamPrice: true, capitalUsd: 200, cashoutSteamUsd: 50, cashoutBasket: null, compoundMode: 'REALISTIC',
         leg1: { name: 'Revolution Case', marketUsd: 0.5, steamUsd: 0.78 },
         leg2: { name: 'AK-47 | Redline (Field-Tested)', steamUsd: 22, marketUsd: 20.1 }
       },
@@ -969,6 +970,7 @@ async function main() {
 
     const scannerView = initScannerView(mockApp);
     const calcView = initCalculatorView(mockApp);
+    const cashoutView = initCashoutView(mockApp);
     const trackerView = initTrackerView(mockApp);
     const academyView = initAcademyView();
     const aboutView = initAboutView(mockApp);
@@ -980,6 +982,7 @@ async function main() {
       try {
         renderLiveTicker(mockApp);
         calcView.render();
+        cashoutView.render();
         scannerView.render();
         trackerView.render();
         academyView.render();
@@ -998,8 +1001,10 @@ async function main() {
         const countImgs = (n) => (!n ? 0 : (n.tagName === 'IMG' ? 1 : 0) + (n.children || []).reduce((a, c) => a + countImgs(c), 0));
         const agentImgs = countImgs(agentNode);
         const modePillTxt = idMap.get('splitModeAgentPill')?.textContent || '';
-        if (scannerRows < 20 || tickerChips < 4 || stratCards < 2 || agentChildren < 3 || agentImgs < 2 || !modePillTxt || tourCount < 8) {
-          fail(`Runtime render [${lang}] insufficient DOM nodes: scannerRows=${scannerRows}, tickerChips=${tickerChips}, stratCards=${stratCards}, agent=${agentChildren}, agentImgs=${agentImgs}, modePill="${modePillTxt}", tourSteps=${tourCount}`);
+        const cashoutStudioKids = idMap.get('cashoutStudioHost')?.children?.length || 0;
+        const cashoutDeskKids = idMap.get('cashoutDeskHost')?.children?.length || 0;
+        if (scannerRows < 20 || tickerChips < 4 || stratCards < 2 || agentChildren < 3 || agentImgs < 2 || !modePillTxt || tourCount < 8 || cashoutStudioKids < 2 || cashoutDeskKids < 2) {
+          fail(`Runtime render [${lang}] insufficient DOM nodes: scannerRows=${scannerRows}, tickerChips=${tickerChips}, stratCards=${stratCards}, agent=${agentChildren}, agentImgs=${agentImgs}, modePill="${modePillTxt}", tourSteps=${tourCount}, cashoutStudio=${cashoutStudioKids}, cashoutDesk=${cashoutDeskKids}`);
           runtimeOk = false;
         }
       } catch (err) {
@@ -1045,6 +1050,8 @@ async function main() {
 
       const endpoints = [
         ['/', 200],
+        ['/cashout', 200],
+        ['/nakit', 200],
         ['/scanner', 200],
         ['/tarayici', 200],
         ['/tracker', 200],

@@ -19,7 +19,12 @@
  *  12. DYNAMIC_MULTI_BASKET — Multi-basket disjoint split across 2-4 independent books
  */
 
-import { optimizePortfolioV14, prepareV14Universe } from './v14-optimizer.js';
+import {
+  buildSteamCashoutPlan,
+  optimizePortfolioV14,
+  prepareV14Universe,
+  solveExactExitKnapsack
+} from './v14-optimizer.js';
 import { isFungibleCommodity, isRareItem } from './liquidity-capacity.js';
 
 export const V14_PROFILES = [
@@ -128,7 +133,7 @@ function isCleanBase(u, cleanOnly) {
   return true;
 }
 
-function baseExitOk(u, cap, maxLoss = 16, minLiq = 45) {
+export function baseExitOk(u, cap, maxLoss = 16, minLiq = 45) {
   if (u.item.st || u.item.sv || u.item.isGem || u.item.phPrem) return false;
   // Require realistic positive loss (>=2.5%) unless both live Steam ask AND CSFloat history confirm tighter spread
   const minLoss = u.steamPrice.hasLiveAsk && u.exitCashPrice.hasCashHist ? 0.5 : 2.5;
@@ -220,6 +225,7 @@ export function quickEstimateV14(items, opts = {}, capitalUsd = 200, filters = {
         profileId: 'SPREAD_AI',
         objective: 'balanced',
         fastMode: true,
+        maxSubBaskets: 2,
         skipRiskSuite: true,
         entryFilter: (u) =>
           isCleanBase(u, cleanOnly) &&
@@ -236,7 +242,7 @@ export function quickEstimateV14(items, opts = {}, capitalUsd = 200, filters = {
         exitFilter: (u) =>
           verExitGuard(u) &&
           speedGuardExit(u, minSpeed) &&
-          baseExitOk(u, capitalUsd, 14.5, minSpeed === 'MODERATE' ? 42 : 52) &&
+          baseExitOk(u, capitalUsd, capitalUsd >= 500 ? 19.5 : 16.5, minSpeed === 'MODERATE' ? 42 : 52) &&
           u.quality.manipulationRisk <= 28
       },
       filters
@@ -300,6 +306,7 @@ export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters 
   };
 
   // 1. SPREAD AI — Balanced risk/speed/profit/reliability
+  // Unlocks deeper liquid exits (<=19.5% loss at $500+, <=16.5% below) ONLY when Knapsack DP proves net cash gain > idle cash!
   const spreadAiPlan = runOne(V14_PROFILES[0], stdUniverse, {
     objective: 'balanced',
     entryFilter: (u) =>
@@ -313,7 +320,7 @@ export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters 
       u.leg1ProfitPct >= 8 &&
       u.leg1ProfitPct <= 48 &&
       u.cap1.qty > 0,
-    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, 14.5, exitMinLiq) && u.quality.manipulationRisk <= 28
+    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, capitalUsd >= 500 ? 19.5 : 16.5, exitMinLiq) && u.quality.manipulationRisk <= 28
   });
 
   // 2. MAX NET PROFIT — Maximum executable net cash dollars across full budget (strictly dominates SPREAD_AI!)
@@ -330,7 +337,7 @@ export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters 
       u.leg1ProfitPct >= 6 &&
       u.leg1ProfitPct <= 55 &&
       u.cap1.qty > 0,
-    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, 16, minSpeed === 'MODERATE' ? 38 : 45)
+    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, capitalUsd >= 500 ? 21.5 : 18.0, minSpeed === 'MODERATE' ? 38 : 45)
   }, [spreadAiPlan]);
 
   // 3. HIGH YIELD — Maximum ROI % per deployed dollar
@@ -484,7 +491,7 @@ export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters 
       u.leg1ProfitPct >= 6 &&
       u.leg1ProfitPct <= 52 &&
       u.cap1.qty > 0,
-    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, 16, 45)
+    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, capitalUsd >= 500 ? 21.5 : 18, 45)
   });
 
   // 11. OPPORTUNITY HUNTER — Wider alpha spreads, transparently flagged as Needs Manual Verification
@@ -509,9 +516,9 @@ export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters 
     fastMode: true,
     maxK1: Math.min(6, capitalUsd >= 1500 ? 6 : 4),
     maxK2: Math.min(8, capitalUsd >= 1500 ? 8 : 5),
-    maxCombinedK1: capitalUsd >= 1500 ? 6 : 4,
-    maxCombinedK2: capitalUsd >= 1500 ? 8 : 6,
-    maxSubBaskets: capitalUsd >= 1500 ? 4 : 3,
+    maxCombinedK1: capitalUsd >= 3000 ? 10 : capitalUsd >= 1500 ? 8 : 5,
+    maxCombinedK2: capitalUsd >= 3000 ? 10 : capitalUsd >= 1500 ? 9 : 6,
+    maxSubBaskets: capitalUsd >= 3000 ? 6 : capitalUsd >= 1500 ? 5 : 3,
     entryFilter: (u) =>
       isCleanBase(u, cleanOnly) &&
       entryRareVerifiedOk(u, true) &&
@@ -523,7 +530,7 @@ export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters 
       u.leg1ProfitPct >= 8 &&
       u.leg1ProfitPct <= 52 &&
       u.cap1.qty > 0,
-    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, 16, 45)
+    exitFilter: (u) => verExitGuard(u) && baseExitOk(u, capitalUsd, capitalUsd >= 500 ? 21.5 : 18, 45)
   });
 
   // Ensure profile 11 explicitly marks verification caution
@@ -539,6 +546,153 @@ export function runV14StrategySuite(items, opts = {}, capitalUsd = 200, filters 
     profiles: results,
     recommended: results.find((r) => r.id === 'SPREAD_AI')?.plan || results.find((r) => r.plan)?.plan || null,
     maxProfit: results.find((r) => r.id === 'MAX_NET_PROFIT')?.plan || null
+  };
+}
+
+export const CASHOUT_PROFILES = [
+  {
+    id: 'CASHOUT_AI',
+    tagEn: 'SPREAD AI · BALANCED',
+    tagTr: 'SPREAD AI · EN DENGELİ',
+    tagCls: 'pill-mint',
+    titleEn: 'Optimal Balance of Low Loss %, Speed & Liquidity',
+    titleTr: 'En Düşük Kayıp %, Hız ve Likidite Dengesi'
+  },
+  {
+    id: 'CASHOUT_MAX_CASH',
+    tagEn: 'MAX CASH RETURN',
+    tagTr: 'MAKSİMUM NET NAKİT',
+    tagCls: 'pill-gold',
+    titleEn: 'Highest Net Real Cash Returned from Your Steam Balance',
+    titleTr: 'Steam Bakiyenden En Yüksek Net Nakit Dönüşü'
+  },
+  {
+    id: 'CASHOUT_SINGLE',
+    tagEn: 'SINGLE SKIN EXIT',
+    tagTr: 'TEK ÜRÜNLE ÇIKIŞ',
+    tagCls: 'pill-ice',
+    titleEn: 'Cleanest 1-Skin Cashout with Minimal Confirmations',
+    titleTr: 'Tek Çeşit Likit Skinle En Sade Nakit Çıkışı'
+  },
+  {
+    id: 'CASHOUT_FAST',
+    tagEn: 'FASTEST TIER-A',
+    tagTr: 'EN HIZLI SATIŞ (TİER A)',
+    tagCls: 'pill-mint',
+    titleEn: 'Highest 24h/7d Sales Turnover for Rapid Liquidation',
+    titleTr: 'En Hızlı Satılan Yüksek Hacimli Skinler'
+  },
+  {
+    id: 'CASHOUT_INSTANT_BID',
+    tagEn: 'INSTANT BUY-ORDER',
+    tagTr: 'ANINDA SAT · BUY-ORDER',
+    tagCls: 'pill-gold',
+    titleEn: 'Ranked by Instant Buy-Order Bids (Zero Wait After 7D Hold)',
+    titleTr: '7G Hold Sonrası Beklemeden Anında Alım Emrine Satış'
+  }
+];
+
+/**
+ * Shared Direct Steam-to-Cash Optimizer Suite (V14.3 Single Source of Truth!).
+ * Reuses the EXACT same prepareV14Universe(), baseExitOk(), solveExactExitKnapsack(),
+ * and buildSteamCashoutPlan() used by Leg 2 of the 2-Leg Trade Desk!
+ * Any backend Leg-2 pricing/liquidity/knapsack improvement automatically upgrades this too.
+ */
+export function runSteamCashoutSuiteV14(items, opts = {}, steamBalanceUsd = 100, filters = {}) {
+  const t0 = Date.now();
+  const walletUsd = Math.max(0, Number(steamBalanceUsd) || 0);
+  const walletCents = Math.round(walletUsd * 100);
+  if (walletCents < 100) {
+    return { steamBalanceUsd: walletUsd, computedMs: 0, universeSize: 0, profiles: [], recommended: null };
+  }
+
+  const cleanOnly = filters.cleanOnly !== false;
+  const verifiedOnly = Boolean(filters.verifiedOnly);
+  const minSpeed = filters.minSpeed || 'FAST';
+  const maxQty = Math.max(0, Number(filters.maxQty) || 0);
+  const exitCountReq = Math.max(0, Math.min(10, Math.floor(Number(filters.sellCount) || 0)));
+  const now = filters.now || Date.now();
+
+  const stdUniverse =
+    filters.precomputed?.stdUniverse ||
+    prepareV14Universe(items, { ...opts, useBuyOrderForLeg2: false, targetSellDays: 5, priceMode: 'realistic' }, now);
+  const fastUniverse =
+    filters.precomputed?.fastUniverse ||
+    prepareV14Universe(items, { ...opts, useBuyOrderForLeg2: false, targetSellDays: 2, priceMode: 'fast' }, now);
+  const bidUniverse =
+    filters.precomputed?.bidUniverse ||
+    prepareV14Universe(items, { ...opts, useBuyOrderForLeg2: true, targetSellDays: 5, priceMode: 'realistic' }, now);
+
+  const verExitGuard = (u) => !verifiedOnly || (u.exitCashPrice.hasCashHist && u.steamPrice.hasUsableAsk);
+  const cleanGuard = (u) => (!cleanOnly ? true : !u.item.st && !u.item.sv && !u.item.isGem && !u.item.phPrem);
+  const speedGuard = (u) => (minSpeed === 'ULTRA' ? u.cap2.demand.daily >= 4 && u.quality.liquidityQuality >= 55 : true);
+  const baseMinLiq = minSpeed === 'MODERATE' ? 38 : 48;
+
+  const solveOne = (meta, uni, { maxLoss = 16, minLiq = baseMinLiq, maxK2 = 5, useBuyOrder = false, extraFilter = null } = {}) => {
+    const effMaxK2 = exitCountReq > 0 && meta.id !== 'CASHOUT_SINGLE' ? exitCountReq : maxK2;
+    const pool = uni.filter(
+      (u) =>
+        cleanGuard(u) &&
+        verExitGuard(u) &&
+        speedGuard(u) &&
+        baseExitOk(u, walletUsd, maxLoss, minLiq) &&
+        (!extraFilter || extraFilter(u))
+    );
+    const knap = solveExactExitKnapsack(
+      pool,
+      walletCents,
+      new Set(),
+      { ...opts, useBuyOrderForLeg2: useBuyOrder },
+      {
+        maxK2: effMaxK2,
+        maxTotalQ2: maxQty > 0 ? maxQty : undefined,
+        maxUnitsPerItem: maxQty > 0 ? maxQty : undefined
+      }
+    );
+    const plan = knap ? buildSteamCashoutPlan(knap.picks, walletUsd, { ...opts, useBuyOrderForLeg2: useBuyOrder }, { profileId: meta.id }) : null;
+    return { ...meta, plan };
+  };
+
+  const defaultK2 = walletUsd >= 1000 ? 6 : walletUsd >= 250 ? 4 : 3;
+
+  const profiles = [
+    solveOne(CASHOUT_PROFILES[0], stdUniverse, {
+      maxLoss: 14.5,
+      minLiq: Math.max(baseMinLiq, 52),
+      maxK2: Math.min(defaultK2, 4),
+      extraFilter: (u) => u.quality.manipulationRisk <= 28
+    }),
+    solveOne(CASHOUT_PROFILES[1], stdUniverse, {
+      maxLoss: 18,
+      minLiq: Math.min(baseMinLiq, 42),
+      maxK2: Math.min(8, defaultK2 + 2)
+    }),
+    solveOne(CASHOUT_PROFILES[2], stdUniverse, {
+      maxLoss: 16.5,
+      minLiq: baseMinLiq,
+      maxK2: 1
+    }),
+    solveOne(CASHOUT_PROFILES[3], fastUniverse, {
+      maxLoss: 16,
+      minLiq: 60,
+      maxK2: Math.min(defaultK2, 4),
+      extraFilter: (u) => !isRareItem(u.item) && u.cap2.demand.daily >= 5
+    }),
+    solveOne(CASHOUT_PROFILES[4], bidUniverse, {
+      maxLoss: 24,
+      minLiq: Math.min(baseMinLiq, 42),
+      maxK2: Math.min(defaultK2, 4),
+      useBuyOrder: true,
+      extraFilter: (u) => u.exitCashPrice.bidUsd > 0
+    })
+  ];
+
+  return {
+    steamBalanceUsd: walletUsd,
+    computedMs: Date.now() - t0,
+    universeSize: stdUniverse.length,
+    profiles,
+    recommended: profiles[0]?.plan || profiles.find((p) => p.plan)?.plan || null
   };
 }
 

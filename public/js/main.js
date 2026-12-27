@@ -18,6 +18,7 @@ import { MarketService } from './services/market-api.js';
 import { Vault } from './services/vault-storage.js';
 import { initCommandPalette, renderLiveTicker } from './views/header-ticker.js';
 import { initCalculatorView } from './views/calculator-view.js';
+import { initCashoutView } from './views/cashout-view.js';
 import { initScannerView } from './views/scanner-view.js';
 import { initTrackerView } from './views/tracker-view.js';
 import { initAcademyView } from './views/academy-view.js';
@@ -36,7 +37,7 @@ class SpreadApp {
     this.items = [];
     this.itemIndex = new Map();
     this.activeTab = 'calculator';
-    this.dirtyTabs = new Set(['calculator', 'scanner', 'tracker', 'academy', 'about']);
+    this.dirtyTabs = new Set(['calculator', 'cashout', 'scanner', 'tracker', 'academy', 'about']);
     this.inspectedCycle = null;
     this.latestMetrics = null;
 
@@ -88,6 +89,7 @@ class SpreadApp {
   saveSettings() {
     Vault.saveSettings(this.settings);
     this.dirtyTabs.add('calculator');
+    this.dirtyTabs.add('cashout');
     this.dirtyTabs.add('scanner');
   }
 
@@ -521,6 +523,102 @@ class SpreadApp {
     this.saveCycles();
     this.switchTab('tracker');
     this.toast(tr ? 'Döngü Faz 1 (Gün 0–7) aktif fiyatlarıyla takibe alındı.' : 'Cycle tracked (Phase 1 • Day 0–7) with exact active prices.');
+  }
+
+  createTrackedCashoutCycle(steamBalanceUsd, basketLines, summary) {
+    if (!Array.isArray(basketLines) || !basketLines.length || !summary) return;
+    const s = this.settings;
+    const nowIso = new Date().toISOString();
+    const fxSnap = this.captureActiveFx();
+    const tr = isTr();
+    const steamUsd = Math.round((Number(steamBalanceUsd) || 0) * 100) / 100;
+    if (steamUsd <= 0) return;
+
+    const b2 = basketLines
+      .filter((l) => (Number(l.qty) || 0) > 0)
+      .map((l) => {
+        const found = this.findItemByName(l.name);
+        return this.enrichTrackedRow(
+          {
+            name: l.name,
+            qty: Math.floor(Number(l.qty) || 0),
+            steamUsd: Math.round((Number(l.steamUsd) || 0) * 100) / 100,
+            marketUsd: Math.round((Number(l.marketUsd) || 0) * 100) / 100,
+            img: found?.img || ''
+          },
+          found
+        );
+      });
+    if (!b2.length) return;
+
+    const synthL1Row = {
+      name: tr ? 'Steam Cüzdan Bakiyesi' : 'Steam Wallet Balance',
+      qty: 1,
+      marketUsd: steamUsd,
+      steamUsd,
+      img: ''
+    };
+    const l2Summary = b2.map((l) => `${l.qty}x ${l.name}`).join(' + ');
+    const expectedEndUsd = Math.round((Number(summary.totalCashReturnUsd) || 0) * 100) / 100;
+    const expectedProfitUsd = Math.round((expectedEndUsd - steamUsd) * 100) / 100;
+    const expectedRoiPct = steamUsd > 0 ? Math.round((expectedProfitUsd / steamUsd) * 10000) / 100 : 0;
+
+    this.cycles.unshift({
+      id: `cyc-cashout-${Date.now()}`,
+      marketplace: s.marketplace,
+      capitalUsd: steamUsd,
+      actualSteamUsd: steamUsd,
+      item1Name: tr ? 'Steam Bakiyesi (Doğrudan Nakde Çevir)' : 'Steam Balance (Direct Cashout)',
+      item1Img: '',
+      qty1: 1,
+      item2Name: b2.length === 1 ? b2[0].name : `${tr ? 'Nakde Dönüş' : 'Cashout'} (${b2.length}): ${l2Summary}`,
+      item2Img: b2[0]?.img || '',
+      qty2: summary.totalQ2 || b2.reduce((a, x) => a + x.qty, 0),
+      basketLeg1: [synthL1Row],
+      basketLeg2: b2,
+      deskSnapshot: {
+        savedAt: nowIso,
+        exactPrices: true,
+        actualSteamUsd: steamUsd,
+        marketplace: s.marketplace,
+        capitalUsd: steamUsd,
+        buyFeePct: 0,
+        sellFeePct: s.sellFeePct,
+        withdrawFeePct: s.withdrawFeePct,
+        steamFeeMode: 'CUSTOM',
+        steamCustomFeePct: 0,
+        useBuyOrderForLeg2: Boolean(s.useBuyOrderForLeg2),
+        isBasket: b2.length > 1,
+        savedCurrency: s.currency,
+        savedFxRates: fxSnap,
+        totalSpent1Usd: steamUsd,
+        totalSteamNetUsd: steamUsd,
+        leftoverCashUsd: 0,
+        leftoverSteamUsd: Math.round((Number(summary.leftoverSteamUsd) || 0) * 100) / 100,
+        leg1: [synthL1Row],
+        leg2: b2
+      },
+      expectedEndUsd,
+      expectedProfitUsd,
+      expectedRoiPct,
+      actualEndUsd: null,
+      actualProfitUsd: null,
+      note: tr
+        ? `Doğrudan Steam Nakde Çevir (${b2.length} çeşit • %${Number(summary.conversionLossPct || 0).toFixed(2)} kayıp)`
+        : `Direct Steam Cashout (${b2.length} skin(s) • ${Number(summary.conversionLossPct || 0).toFixed(2)}% loss)`,
+      phase: 2,
+      phaseStartedAt: nowIso,
+      cycleStartedAt: nowIso,
+      completedAt: null
+    });
+
+    this.saveCycles();
+    this.switchTab('tracker');
+    this.toast(
+      tr
+        ? `Doğrudan Steam Nakde Çevir planı (${b2.length} çeşit) Faz 2 olarak takibe alındı.`
+        : `Direct Steam Cashout plan (${b2.length} skin(s)) tracked as Phase 2.`
+    );
   }
 
   createTrackedBasketCycle(plan) {
@@ -1038,6 +1136,15 @@ class SpreadApp {
             (n) => this.findItemByName(n)
           );
         }
+        if (Array.isArray(this.settings.cashoutBasket) && this.settings.cashoutBasket.length > 0) {
+          for (const line of this.settings.cashoutBasket) {
+            const it = this.findItemByName(line.name);
+            if (it) {
+              const m = evaluateItemMetrics(it, evalOpts);
+              if (m.marketSellUsd > 0) line.marketUsd = m.marketSellUsd;
+            }
+          }
+        }
 
         this.saveSettings();
         this.syncHeaderControls();
@@ -1192,12 +1299,14 @@ class SpreadApp {
         } else if (e.key === '1') {
           this.switchTab('calculator');
         } else if (e.key === '2') {
-          this.switchTab('scanner');
+          this.switchTab('cashout');
         } else if (e.key === '3') {
-          this.switchTab('tracker');
+          this.switchTab('scanner');
         } else if (e.key === '4') {
-          this.switchTab('academy');
+          this.switchTab('tracker');
         } else if (e.key === '5') {
+          this.switchTab('academy');
+        } else if (e.key === '6') {
           this.switchTab('about');
         }
       }
@@ -1304,7 +1413,7 @@ class SpreadApp {
   }
 
   renderAll() {
-    this.dirtyTabs = new Set(['calculator', 'scanner', 'tracker', 'academy', 'about']);
+    this.dirtyTabs = new Set(['calculator', 'cashout', 'scanner', 'tracker', 'academy', 'about']);
     const badge = document.getElementById('trackerNavBadge');
     if (badge) {
       badge.textContent = String(this.cycles.filter((c) => c.phase !== 'COMPLETED').length);
@@ -1336,6 +1445,7 @@ class SpreadApp {
     this.shareSupport = initShareAndSupportModals(this);
     this.tour = initInteractiveTour(this);
     this.views.calculator = initCalculatorView(this);
+    this.views.cashout = initCashoutView(this);
     this.views.scanner = initScannerView(this);
     this.views.tracker = initTrackerView(this);
     this.views.academy = initAcademyView();

@@ -430,19 +430,23 @@ export function solveExactExitKnapsack(exitPool, steamWalletCents, forbiddenKeys
   }
   if (!eligible.length) return null;
 
-  // Select diverse high-efficiency exit shortlist (top M2 + top affordable + top steam capacity)
-  const byM2 = [...eligible].sort((a, b) => b.m2 - a.m2).slice(0, 36);
+  // Select diverse high-efficiency exit shortlist (top M2 + mid-tier + cheap fillers + top steam capacity)
+  const byM2 = [...eligible].sort((a, b) => b.m2 - a.m2).slice(0, 32);
+  const byMidM2 = [...eligible]
+    .filter((x) => x.steamBuyCents <= Math.max(2500, steamWalletCents * 0.6))
+    .sort((a, b) => b.m2 - a.m2)
+    .slice(0, 16);
   const byCheapM2 = [...eligible]
     .filter((x) => x.steamBuyCents <= Math.max(1500, steamWalletCents * 0.25))
     .sort((a, b) => b.m2 - a.m2)
-    .slice(0, 24);
+    .slice(0, 16);
   const byCapacity = [...eligible]
     .sort((a, b) => Math.min(steamWalletCents, b.cap2.qty * b.steamBuyCents) * b.m2 - Math.min(steamWalletCents, a.cap2.qty * a.steamBuyCents) * a.m2)
-    .slice(0, 20);
-  const shortlist = Array.from(new Map([...byM2, ...byCheapM2, ...byCapacity].map((x) => [x.key, x])).values());
+    .slice(0, 16);
+  const shortlist = Array.from(new Map([...byM2, ...byMidM2, ...byCheapM2, ...byCapacity].map((x) => [x.key, x])).values());
 
-  // Fast exact DP over quantized wallet bins (180 bins = <1.5ms!) + greedy exact polish
-  const BINS = 180;
+  // Fast exact DP over quantized wallet bins (150 bins = <1ms!) + greedy & 1-opt swap polish
+  const BINS = limits.fastMode ? 120 : 160;
   const binScale = BINS / steamWalletCents;
   const dp = new Array(BINS + 1).fill(null);
   dp[0] = { cash: 0, spent: 0, units: 0, k: 0, picks: [] };
@@ -569,7 +573,169 @@ export function solveExactExitKnapsack(exitPool, steamWalletCents, forbiddenKeys
     }
   }
 
+  // Pass 3: 1-Opt Exit Swap Polish — replace any weaker pick if freeing its Steam + leftover unlocks strictly higher net cash!
+  if (picks.length > 0 && !limits.fastMode) {
+    const topUnused = shortlist
+      .filter((ex) => !usedKeys.has(ex.key) && !forbiddenKeys?.has(ex.key))
+      .sort((a, b) => b.m2 - a.m2)
+      .slice(0, 8);
+    for (let i = 0; i < picks.length; i++) {
+      const curPick = picks[i];
+      const curLine = calcLeg2LineCents(curPick.exit, curPick.qty, useBuyOrder);
+      const freedSteam = steamWalletCents - usedSteam + curLine.steamCostCents;
+      const availUnits = maxTotalQ2 - totalUnits + curPick.qty;
+      let bestSwap = null;
+      for (const cand of topUnused) {
+        if (usedKeys.has(cand.key) || cand.steamBuyCents > freedSteam) continue;
+        const maxQ = Math.min(cand.cap2.qty, maxUnitsPerItem, availUnits, Math.floor(freedSteam / cand.steamBuyCents));
+        if (maxQ <= 0) continue;
+        for (let q = maxQ; q >= Math.max(1, maxQ - 2); q--) {
+          const c = calcLeg2LineCents(cand, q, useBuyOrder);
+          if (c.steamCostCents <= freedSteam && c.netCashCents > curLine.netCashCents + (bestSwap ? bestSwap.gain : 0)) {
+            bestSwap = { cand, qty: q, cost: c.steamCostCents, cash: c.netCashCents, gain: c.netCashCents - curLine.netCashCents };
+          }
+        }
+      }
+      if (bestSwap) {
+        usedKeys.delete(curPick.exit.key);
+        usedKeys.add(bestSwap.cand.key);
+        usedSteam = usedSteam - curLine.steamCostCents + bestSwap.cost;
+        totalCash = totalCash - curLine.netCashCents + bestSwap.cash;
+        totalUnits = totalUnits - curPick.qty + bestSwap.qty;
+        picks[i] = { exit: bestSwap.cand, qty: bestSwap.qty };
+      }
+    }
+  }
+
   return { picks, usedSteamCents: usedSteam, netCashCents: totalCash };
+}
+
+/**
+ * Shared Cent-Exact Direct Steam-to-Cash Plan Builder (Single Source of Truth with Leg 2!).
+ * Uses the exact same calcLeg2LineCents(), liquidity capacity, slippage, and evidence counters as full 2-leg loops.
+ */
+export function buildSteamCashoutPlan(l2Picks, steamBalanceUsd, opts = {}, meta = {}) {
+  const walletCents = toCents(steamBalanceUsd);
+  if (walletCents < 10 || !l2Picks?.length) return null;
+  const useBuyOrder = Boolean(opts.useBuyOrderForLeg2);
+  const sellFeePct = opts.sellFeePct ?? (opts.marketplace === 'YOUPIN' ? 1 : 2);
+  const withdrawFeePct = opts.withdrawFeePct ?? 0;
+  const seenBooks = new Set();
+
+  let totalSteamUsedCents = 0;
+  let totalGrossExitCashCents = 0;
+  let totalExitSlipCents = 0;
+  let totalNetExitCashCents = 0;
+  let totalInstantCashCents = 0;
+  let totalQ2 = 0;
+  let maxFillL2 = 0;
+  let cfEvSteam = 0;
+  let stAskEvSteam = 0;
+  let relSum = 0;
+  let manipMax = 0;
+  let allHaveBids = true;
+
+  const leg2Lines = [];
+  for (const { exit, qty } of l2Picks) {
+    if (!Number.isInteger(qty) || qty <= 0) return null;
+    if (seenBooks.has(exit.key)) return null;
+    seenBooks.add(exit.key);
+    const c = calcLeg2LineCents(exit, qty, useBuyOrder);
+    totalSteamUsedCents += c.steamCostCents;
+    totalGrossExitCashCents += c.grossNetCashCents;
+    totalExitSlipCents += c.slipCents;
+    totalNetExitCashCents += c.netCashCents;
+    totalQ2 += qty;
+
+    const bid = exit.exitCashPrice.bidUsd;
+    if (!(bid > 0)) allHaveBids = false;
+    const instNetUnit = bid > 0 ? floorCents(calcNetSellUsd(bid, sellFeePct, withdrawFeePct)) : 0;
+    totalInstantCashCents += qty * instNetUnit;
+
+    const daily = Math.max(0.1, exit.cap2.demand.daily);
+    const fillDays = useBuyOrder ? 0 : Math.min(45, Math.max(0, Math.ceil(qty / (daily * 0.65)) - 1));
+    if (fillDays > maxFillL2) maxFillL2 = fillDays;
+    if (exit.exitCashPrice.hasCashHist) cfEvSteam += c.steamCostCents;
+    if (exit.steamPrice.hasUsableAsk) stAskEvSteam += c.steamCostCents;
+    relSum += (exit.quality?.dataReliability || 50) * c.steamCostCents;
+    if ((exit.quality?.manipulationRisk || 0) > manipMax) manipMax = exit.quality.manipulationRisk;
+
+    leg2Lines.push({
+      item: exit.item,
+      m: exit.m,
+      steamPrice: exit.steamPrice,
+      cashPrice: exit.exitCashPrice,
+      quality: exit.quality,
+      qty,
+      unitSteamUsd: round2(c.steamCostCents / qty / 100),
+      unitSellUsd: exit.cashSellUsd,
+      unitNetSellUsd: exit.netSellUsd,
+      unitInstantSellUsd: bid,
+      steamCostUsd: round2(c.steamCostCents / 100),
+      cashReturnUsd: round2(c.grossNetCashCents / 100),
+      netCashReturnUsd: round2(c.netCashCents / 100),
+      slippageUsd: round2(c.slipCents / 100),
+      slipPct: c.slipPct,
+      fillDays,
+      dailyPace: round2(daily),
+      daysOfVol: round2(qty / daily),
+      saleCapacity: exit.cap2
+    });
+  }
+
+  if (totalSteamUsedCents > walletCents || totalSteamUsedCents <= 0) return null;
+
+  for (const l of leg2Lines) {
+    l.sharePct = Math.round((toCents(l.steamCostUsd) / totalSteamUsedCents) * 1000) / 10;
+  }
+
+  const leftoverSteamCents = walletCents - totalSteamUsedCents;
+  const m2 = totalNetExitCashCents / totalSteamUsedCents;
+  const effectiveM2 = totalNetExitCashCents / walletCents;
+  const conversionLossPct = round2((1 - m2) * 100);
+  const effectiveLossPct = round2((1 - effectiveM2) * 100);
+  const minDays = 7 + Math.floor(maxFillL2 * 0.5);
+  const maxDays = 7 + Math.max(maxFillL2, useBuyOrder ? 0 : 1);
+  const cashCoveragePct = Math.round((cfEvSteam / Math.max(1, totalSteamUsedCents)) * 100);
+  const steamAskCoveragePct = Math.round((stAskEvSteam / Math.max(1, totalSteamUsedCents)) * 100);
+  const avgReliability = Math.round(relSum / Math.max(1, totalSteamUsedCents));
+
+  return {
+    version: 'V14',
+    mode: 'DIRECT_CASHOUT',
+    profileId: meta.profileId || 'CASHOUT_AI',
+    steamBalanceUsd: round2(walletCents / 100),
+    k2: leg2Lines.length,
+    totalQ2,
+    leg2Lines,
+    totalSteamUsedUsd: round2(totalSteamUsedCents / 100),
+    leftoverSteamUsd: round2(leftoverSteamCents / 100),
+    steamUsedPct: round2((totalSteamUsedCents / walletCents) * 100),
+    totalCashReturnUsd: round2(totalGrossExitCashCents / 100),
+    exitSlippageUsd: round2(totalExitSlipCents / 100),
+    exitProceedsUsd: round2(totalNetExitCashCents / 100),
+    instantFloorCashUsd: allHaveBids ? round2(totalInstantCashCents / 100) : null,
+    m2: Math.round(m2 * 10000) / 10000,
+    effectiveM2: Math.round(effectiveM2 * 10000) / 10000,
+    conversionLossPct,
+    effectiveLossPct,
+    minDays,
+    maxDays,
+    avgDays: (minDays + maxDays) / 2,
+    cashCoveragePct,
+    steamAskCoveragePct,
+    avgReliability,
+    maxManipulationRisk: manipMax,
+    useBuyOrderForLeg2: useBuyOrder,
+    verifiedStatus:
+      steamAskCoveragePct >= 95 && cashCoveragePct >= 95
+        ? 'DUAL_VERIFIED'
+        : steamAskCoveragePct >= 95
+          ? 'STEAM_VERIFIED'
+          : avgReliability >= 60
+            ? 'CROSS_CHECKED'
+            : 'NEEDS_VERIFICATION'
+  };
 }
 
 /**
@@ -635,24 +801,32 @@ export function optimizeSingleBasketV14(entryPool, exitPool, capitalUsd, opts = 
   }
   if (!validEntries.length || !validExits.length) return null;
 
-  // Estimate realistic achievable M2 rate from top exits for entry DP guidance
-  const topExitsByM2 = [...validExits].sort((a, b) => b.m2 - a.m2);
+  // Estimate realistic achievable M2 rate strictly from AFFORDABLE exits for accurate entry DP guidance!
+  const estMaxSteamCents = Math.max(500, Math.round(capitalCents * 1.45));
+  const affordableExitsByM2 = validExits
+    .filter((x) => x.steamBuyCents <= estMaxSteamCents)
+    .sort((a, b) => b.m2 - a.m2);
+  const topExitsByM2 = affordableExitsByM2.length ? affordableExitsByM2 : [...validExits].sort((a, b) => b.m2 - a.m2);
   const guideM2 = topExitsByM2[Math.min(2, topExitsByM2.length - 1)]?.m2 || 0.88;
 
-  // Diverse high-value entry shortlist (up to 65 items covering top margin %, top deployable $, and budget-fit fillers!)
+  // Stratified high-value entry shortlist (top margin %, top deployable $, mid-ticket sweet spot & budget-fit fillers!)
   const maxDeployableGain = (e) => {
     const q = Math.min(e.cap1.qty, maxTotalQ1, maxUnitsPerItem, Math.floor(capitalCents / e.effBuyCents));
     if (q <= 0) return -Infinity;
     const c = calcLeg1LineCents(e, q);
     return c.netSteamCents * guideM2 - c.totalCostCents;
   };
-  const byMargin = [...validEntries].sort((a, b) => b.m1 - a.m1).slice(0, 26);
-  const byDollar = [...validEntries].sort((a, b) => maxDeployableGain(b) - maxDeployableGain(a)).slice(0, 26);
+  const byMargin = [...validEntries].sort((a, b) => b.m1 - a.m1).slice(0, 32);
+  const byDollar = [...validEntries].sort((a, b) => maxDeployableGain(b) - maxDeployableGain(a)).slice(0, 32);
+  const byMidTier = [...validEntries]
+    .filter((e) => e.effBuyCents >= Math.max(150, capitalCents * 0.05) && e.effBuyCents <= capitalCents * 0.55 && e.m1 * guideM2 > 1.02)
+    .sort((a, b) => b.m1 - a.m1)
+    .slice(0, 20);
   const bySmallFill = [...validEntries]
     .filter((e) => e.effBuyCents <= Math.max(500, capitalCents * 0.25) && e.m1 * guideM2 > 1.01)
     .sort((a, b) => b.m1 - a.m1)
-    .slice(0, 14);
-  const entryShortlist = Array.from(new Map([...byDollar, ...byMargin, ...bySmallFill].map((e) => [e.key, e])).values());
+    .slice(0, 20);
+  const entryShortlist = Array.from(new Map([...byDollar, ...byMargin, ...byMidTier, ...bySmallFill].map((e) => [e.key, e])).values());
 
   // Phase 1: Multiple-Choice Knapsack DP on Leg 1 Entries across REACHABLE budget bands
   // Clamping DP horizon to max reachable top-K1 spend prevents wasting bins when budget > market liquidity!
@@ -777,7 +951,12 @@ export function optimizeSingleBasketV14(entryPool, exitPool, capitalUsd, opts = 
   for (const l1Picks of candidateEntryBaskets) {
     const l1Keys = new Set([...forbiddenKeys, ...l1Picks.map((p) => p.entry.key)]);
     const rawSteamCents = l1Picks.reduce((s, p) => s + p.qty * p.entry.netSteamCents, 0);
-    const exitRes = solveExactExitKnapsack(validExits, rawSteamCents, l1Keys, opts, { maxK2, maxTotalQ2, maxUnitsPerItem });
+    const exitRes = solveExactExitKnapsack(validExits, rawSteamCents, l1Keys, opts, {
+      maxK2,
+      maxTotalQ2,
+      maxUnitsPerItem,
+      fastMode: Boolean(constraints.fastMode)
+    });
     if (!exitRes) continue;
 
     // Trim any unused entry units that only generated leftover trapped Steam
@@ -811,7 +990,7 @@ export function optimizePortfolioV14(universe, capitalUsd, opts = {}, constraint
   const exitPool = constraints.exitFilter ? universe.filter(constraints.exitFilter) : universe;
   if (!entryPool.length || !exitPool.length) return null;
 
-  const maxSubBaskets = constraints.maxSubBaskets ?? (cap >= 1500 ? 4 : cap >= 300 ? 3 : 2);
+  const maxSubBaskets = constraints.maxSubBaskets ?? (cap >= 3000 ? 6 : cap >= 1500 ? 5 : cap >= 500 ? 4 : 2);
   const objective = constraints.objective || 'profit';
 
   const comparePlans = (a, b) => {
@@ -835,8 +1014,9 @@ export function optimizePortfolioV14(universe, capitalUsd, opts = {}, constraint
   };
 
   // Helper to combine multiple disjoint sub-baskets into one cent-exact unified portfolio
-  const maxCombinedK1 = constraints.maxCombinedK1 || (cap >= 3000 ? 8 : cap >= 1500 ? 6 : 4);
-  const maxCombinedK2 = constraints.maxCombinedK2 || (cap >= 3000 ? 10 : cap >= 1500 ? 8 : 6);
+  // Keeps maxCombinedK1/K2 <= 10 for 100% Vault & URL sharing compatibility while unlocking deep $1,500-$5,000 capital!
+  const maxCombinedK1 = constraints.maxCombinedK1 || (cap >= 3000 ? 10 : cap >= 1500 ? 8 : cap >= 500 ? 6 : 4);
+  const maxCombinedK2 = constraints.maxCombinedK2 || (cap >= 3000 ? 10 : cap >= 1500 ? 9 : cap >= 500 ? 7 : 5);
   const uniMap = new Map(universe.map((u) => [u.key, u]));
 
   const combineDisjointPlans = (subPlans) => {
@@ -940,7 +1120,10 @@ export function optimizePortfolioV14(universe, capitalUsd, opts = {}, constraint
   if (cap >= 150) dynamicSeeds.add(round2(cap * 0.35));
   if (cap >= 600) dynamicSeeds.add(300);
   if (cap >= 900) dynamicSeeds.add(round2(cap * 0.65));
-  if (cap >= 2000) dynamicSeeds.add(1000);
+  if (cap >= 2000) {
+    dynamicSeeds.add(1000);
+    dynamicSeeds.add(1500);
+  }
   if (cap > 5000) {
     dynamicSeeds.add(1750);
     dynamicSeeds.add(2500);
@@ -948,7 +1131,10 @@ export function optimizePortfolioV14(universe, capitalUsd, opts = {}, constraint
   for (const cp of relevantCheckpoints.slice(-3)) dynamicSeeds.add(cp);
 
   const prevCp = relevantCheckpoints[relevantCheckpoints.length - 1] || 0;
-  for (const seedBudget of dynamicSeeds) {
+  const seedList = constraints.fastMode
+    ? [...new Set([prevCp, cap >= 150 ? round2(cap * 0.5) : 0, cap >= 2000 ? 1500 : 0].filter((x) => x >= 5 && x < cap))]
+    : [...dynamicSeeds];
+  for (const seedBudget of seedList) {
     if (seedBudget < 5 || seedBudget >= cap) continue;
     const isDirectPrev = seedBudget === prevCp;
     const seedConstraints = isDirectPrev
@@ -971,7 +1157,85 @@ export function optimizePortfolioV14(universe, capitalUsd, opts = {}, constraint
 
   if (!candidates.length) return null;
   candidates.sort(comparePlans);
-  const winner = candidates[0];
+  let winner = candidates[0];
+
+  // Fast Joint Cliff-Booster & Post-Trim Idle-Cash Polish ONCE on the final winner!
+  // Crosses Leg-2 unit price thresholds & packs freed cash into disjoint high-margin entries in <3ms.
+  if (winner && !constraints.fastMode && winner.idleCashUsd >= 0.4) {
+    const capCents = toCents(cap);
+    const maxTotalQ1 = Math.min(CS2_INVENTORY_SAFE_MAX, constraints.maxTotalQ1 || CS2_INVENTORY_SAFE_MAX);
+    const maxTotalQ2 = Math.min(CS2_INVENTORY_SAFE_MAX, constraints.maxTotalQ2 || CS2_INVENTORY_SAFE_MAX);
+    const maxUnitsPerItem = constraints.maxUnitsPerItem || CS2_INVENTORY_SAFE_MAX;
+    const validExitsAll = exitPool.filter(
+      (x) => x.steamBuyCents > 0 && x.netSellCents > 0 && x.cap2.qty > 0 &&
+        (constraints.allowNegativeLossExit || x.leg2LossPct >= 1.5 || (x.steamPrice.hasLiveAsk && x.exitCashPrice.hasCashHist))
+    );
+
+    const tryL1 = (trialPicks) => {
+      let cost = 0;
+      let units = 0;
+      for (const p of trialPicks) {
+        cost += calcLeg1LineCents(p.entry, p.qty).totalCostCents;
+        units += p.qty;
+      }
+      if (cost > capCents || units > maxTotalQ1 || trialPicks.length > maxCombinedK1) return null;
+      const l1Keys = new Set(trialPicks.map((p) => p.entry.key));
+      const rawSteam = trialPicks.reduce((s, p) => s + p.qty * p.entry.netSteamCents, 0);
+      const exitRes = solveExactExitKnapsack(validExitsAll, rawSteam, l1Keys, opts, {
+        maxK2: maxCombinedK2,
+        maxTotalQ2,
+        maxUnitsPerItem
+      });
+      if (!exitRes) return null;
+      const trimmed = trimExcessEntryUnits(trialPicks, exitRes.usedSteamCents);
+      return buildCentExactPlan(trimmed, exitRes.picks, cap, opts, {
+        profileId: constraints.profileId,
+        subBaskets: winner.subBaskets
+      });
+    };
+
+    let curPicks = winner.leg1Lines
+      .map((l) => ({ entry: uniMap.get(bookKey(l.item)), qty: l.qty }))
+      .filter((p) => p.entry);
+
+    if (curPicks.length === winner.leg1Lines.length && validExitsAll.length) {
+      // 1. Cliff-Booster (+1..+3 units on existing entries to unlock next Leg-2 unit!)
+      for (let i = 0; i < curPicks.length; i++) {
+        const p = curPicks[i];
+        const lim = Math.min(p.entry.cap1.qty, maxUnitsPerItem);
+        for (const step of [1, 2, 3]) {
+          if (p.qty + step > lim) break;
+          const trial = curPicks.map((x, idx) => (idx === i ? { ...x, qty: x.qty + step } : x));
+          const cand = tryL1(trial);
+          if (cand && comparePlans(cand, winner) < 0) {
+            winner = cand;
+            curPicks = winner.leg1Lines.map((l) => ({ entry: uniMap.get(bookKey(l.item)), qty: l.qty })).filter((x) => x.entry);
+            break;
+          }
+        }
+      }
+      // 2. Idle-Cash Disjoint Filler Entry (if space allows under maxCombinedK1)
+      if (winner.idleCashUsd >= 1.5 && curPicks.length < maxCombinedK1) {
+        const usedKeys = new Set(curPicks.map((p) => p.entry.key));
+        const idleCents = toCents(winner.idleCashUsd);
+        const remUnits = maxTotalQ1 - winner.totalQ1;
+        const fillers = entryPool
+          .filter((e) => !usedKeys.has(e.key) && e.effBuyCents > 0 && e.effBuyCents <= idleCents && e.cap1.qty > 0 && e.m1 > 1.12)
+          .sort((a, b) => b.m1 - a.m1)
+          .slice(0, 6);
+        for (const f of fillers) {
+          let fq = Math.min(f.cap1.qty, maxUnitsPerItem, remUnits, Math.floor(idleCents / f.effBuyCents));
+          while (fq > 0 && calcLeg1LineCents(f, fq).totalCostCents > idleCents) fq--;
+          if (fq <= 0) continue;
+          const cand = tryL1([...curPicks, { entry: f, qty: fq }]);
+          if (cand && comparePlans(cand, winner) < 0) {
+            winner = cand;
+            break;
+          }
+        }
+      }
+    }
+  }
 
   // Attach full 10-scenario stress test + dynamic Leg-2 re-optimization + Monte Carlo
   if (!constraints.skipRiskSuite) {

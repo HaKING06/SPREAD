@@ -145,6 +145,12 @@ export function validateSettings(raw) {
     }
   }
 
+  let cashoutBasket = null;
+  if (Array.isArray(s.cashoutBasket) && s.cashoutBasket.length > 0) {
+    const validatedCashout = validateBasketArray(s.cashoutBasket, false);
+    if (validatedCashout.length > 0) cashoutBasket = validatedCashout;
+  }
+
   return {
     ...DEFAULT_SETTINGS,
     marketplace,
@@ -157,6 +163,8 @@ export function validateSettings(raw) {
     useBuyOrderForLeg2: Boolean(s.useBuyOrderForLeg2),
     conservativeSteamPrice: s.conservativeSteamPrice !== false,
     capitalUsd: clampNumber(s.capitalUsd, 1, 1000000, DEFAULT_SETTINGS.capitalUsd),
+    cashoutSteamUsd: clampNumber(s.cashoutSteamUsd, 1, 1000000, DEFAULT_SETTINGS.cashoutSteamUsd),
+    cashoutBasket,
     compoundMode,
     splitMode: Boolean(s.splitMode),
     splitBuyCount: Math.floor(clampNumber(s.splitBuyCount, 0, MAX_ENTRY_PRODUCTS, 0)),

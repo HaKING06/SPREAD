@@ -15,6 +15,7 @@ export const BRAND = {
 
 export const ROUTES = {
   calculator: { path: '/', trPath: '/' },
+  cashout: { path: '/cashout', trPath: '/nakit' },
   scanner: { path: '/scanner', trPath: '/tarayici' },
   tracker: { path: '/tracker', trPath: '/takip' },
   academy: { path: '/academy', trPath: '/akademi' },
@@ -26,6 +27,9 @@ export const PATH_TO_TAB = {
   'masa': 'calculator',
   'hesaplayici': 'calculator',
   'calculator': 'calculator',
+  'cashout': 'cashout',
+  'nakit': 'cashout',
+  'steam-nakit': 'cashout',
   'tarayici': 'scanner',
   'scanner': 'scanner',
   'takip': 'tracker',
@@ -143,6 +147,8 @@ export const DEFAULT_SETTINGS = {
   useBuyOrderForLeg2: false,    // CSFloat highest_order instant cashout mode
   conservativeSteamPrice: true, // Use min(24h, 7d) to guard against manipulated spikes
   capitalUsd: 200,
+  cashoutSteamUsd: 50,          // Direct Steam Wallet -> Cashout page balance
+  cashoutBasket: null,          // Direct Steam Cashout desk items ([{ name, qty, steamUsd, marketUsd }])
   compoundMode: 'REALISTIC',    // 'REALISTIC' | 'PROPORTIONAL'
   splitMode: false,             // V6 Multi-Item Split / Basket Mode toggle
   splitBuyCount: 0,             // 0 = Auto (Agent), 1–5

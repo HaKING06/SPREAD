@@ -269,6 +269,10 @@
             <span data-i18n="nav.calculator">Trade Desk</span>
             <kbd>1</kbd>
           </a>
+          <a href="/cashout" class="nav-tab" data-tab="cashout" style="text-decoration: none;">
+            <span data-i18n="nav.cashout">Steam Cashout</span>
+            <kbd>2</kbd>
+          </a>
           <a href="/scanner" class="nav-tab" data-tab="scanner" style="text-decoration: none;">
             <span data-i18n="nav.scanner">Live Scanner</span>
             <span class="nav-badge">6,000+</span>
@@ -892,6 +896,215 @@
                 <div id="advisorSplitPlan"></div>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================= -->
+    <!-- VIEW 1B: DIRECT STEAM BALANCE → CASHOUT (SHARED STEP-2 ENGINE)    -->
+    <!-- ================================================================= -->
+    <section id="view-cashout" class="view-panel hidden">
+      <!-- Info Ribbon -->
+      <div class="panel onboarding-card onboarding-slim cashout-ribbon">
+        <div class="onboarding-slim-left">
+          <span class="pill pill-gold" data-i18n="cashout.badge">DIRECT STEAM → CASH</span>
+          <p class="onboarding-pitch" data-i18n="cashout.pitch">
+            Enter your existing Steam Wallet balance directly to find the lowest-loss liquid skins to buy on Steam and sell for real cash — powered by the exact same Step 2 engine as Trade Desk.
+          </p>
+        </div>
+        <div class="onboarding-slim-actions">
+          <a href="/" class="btn btn-sm btn-ghost" data-tab="calculator" style="text-decoration: none;">
+            <span data-i18n="nav.calculator">Trade Desk</span> →
+          </a>
+        </div>
+      </div>
+
+      <!-- Direct Steam Balance Hero Command Strip -->
+      <div class="panel panel-corner calc-hero-strip cashout-hero-strip">
+        <div class="capital-box">
+          <label for="cashoutSteamInput" class="field-label">
+            <span>
+              <span data-i18n="cashout.balanceLbl">Your Steam Wallet Balance</span>
+              <span class="tip-badge" tabindex="0" data-i18n-tip="cashout.balanceTip"
+                data-tip="Enter the exact Steam Community Market balance you already have ready to convert into real cash.">?</span>
+            </span>
+          </label>
+          <div class="input-prefix-wrap">
+            <span class="input-prefix cur-sym">$</span>
+            <input id="cashoutSteamInput" type="number" step="1" min="1" value="50.00" class="input num" />
+          </div>
+          <div id="cashoutPresetsRow" class="presets-row"></div>
+        </div>
+
+        <div class="hero-metrics-grid">
+          <div>
+            <div class="metric-cell-label">
+              <span data-i18n="cashout.multLbl">Conversion Rate (M₂)</span>
+              <span class="tip-badge" tabindex="0" data-i18n-tip="cashout.multTip"
+                data-tip="Net cash returned per $1 of Steam Wallet spent after marketplace sell fees, payout fee, and estimated orderbook slippage.">?</span>
+            </div>
+            <div class="metric-cell-val">
+              <span id="cashoutHeroMult">0.0000x</span>
+              <span id="cashoutHeroRatePill" class="pill pill-gold">0.00%</span>
+            </div>
+            <div class="metric-cell-sub" data-i18n="cashout.multSub">Buy on Steam → Sell for Cash</div>
+          </div>
+
+          <div>
+            <div class="metric-cell-label">
+              <span data-i18n="cashout.netCashLbl">Est. Net Cash Out</span>
+              <span class="tip-badge" tabindex="0" data-i18n-tip="cashout.netCashTip"
+                data-tip="Real cash returned after CSFloat/Youpin sell commission, optional withdrawal fee, and depth slippage.">?</span>
+            </div>
+            <div id="cashoutHeroNetCash" class="metric-cell-val txt-mint">$0.00</div>
+            <div id="cashoutHeroNetSub" class="metric-cell-sub" data-i18n="cashout.netCashSub">After fees &amp; slippage</div>
+          </div>
+
+          <div>
+            <div class="metric-cell-label">
+              <span data-i18n="cashout.lossLbl">Cashout Loss</span>
+              <span class="tip-badge" tabindex="0" data-i18n-tip="cashout.lossTip"
+                data-tip="Effective conversion discount (1 − M₂) on Steam funds spent. Lower is better.">?</span>
+            </div>
+            <div id="cashoutHeroLoss" class="metric-cell-val txt-gold">0.00%</div>
+            <div id="cashoutHeroLossSub" class="metric-cell-sub" data-i18n="cashout.lossSub">Conversion discount on Steam spent</div>
+          </div>
+
+          <div>
+            <div class="metric-cell-label">
+              <span data-i18n="cashout.leftoverLbl">Steam Leftover</span>
+              <span class="tip-badge" tabindex="0" data-i18n-tip="cashout.leftoverTip"
+                data-tip="Unspent Steam Wallet change remaining after buying whole exit skins.">?</span>
+            </div>
+            <div id="cashoutHeroLeftover" class="metric-cell-val">$0.00</div>
+            <div id="cashoutHeroLeftSub" class="metric-cell-sub" data-i18n="cashout.leftoverSub">Remaining in Steam Wallet</div>
+          </div>
+        </div>
+
+        <div class="hero-actions">
+          <button id="cashoutTrackBtn" type="button" class="btn btn-primary" data-i18n="cashout.trackBtn">
+            + Track as Phase 2
+          </button>
+          <div style="display: flex; gap: 6px;">
+            <button id="cashoutApplyBestBtn" type="button" class="btn btn-sm" style="flex: 1;" data-i18n="cashout.bestBtn">
+              ⚡ Best Cashout
+            </button>
+            <button id="cashoutCopyBtn" type="button" class="btn btn-sm" data-i18n="cashout.copyBtn">
+              📋 Copy List
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Shared V14 Leg-2 Cashout Strategy Studio -->
+      <div class="panel advisor-panel v14-clean-panel cashout-studio-panel">
+        <div class="v14-panel-head">
+          <div class="v14-head-left">
+            <div class="v14-head-title-row">
+              <h3 class="v14-head-title" data-i18n="cashout.studioTitle">💸 Steam Wallet Cashout Optimizer</h3>
+              <span id="cashoutFilterStatus" class="pill pill-muted"></span>
+            </div>
+            <p class="panel-subtitle" style="margin: 0;" data-i18n="cashout.studioSub">
+              Shares 100% of Trade Desk Step 2 pricing, liquidity, anti-manipulation &amp; knapsack algorithms — any backend upgrade applies here automatically.
+            </p>
+          </div>
+          <div class="v14-head-actions">
+            <a href="/scanner" class="btn btn-sm btn-ghost" data-tab="scanner" data-i18n="adv.allItems"
+              style="text-decoration: none;">
+              All 6,000+ Items →
+            </a>
+          </div>
+        </div>
+
+        <div class="v14-control-dock" aria-label="Cashout Filters">
+          <div class="v14-dock-group">
+            <label class="v14-dock-select">
+              <span data-i18n="cashout.exitCount">Exit Variety:</span>
+              <select id="cashoutExitCountSelect" class="advisor-mini-sel">
+                <option value="0" data-i18n="split.auto">Auto (Agent)</option>
+                <option value="1" data-i18n="split.item1">1 Item</option>
+                <option value="2" data-i18n="split.item2">2 Items</option>
+                <option value="3" data-i18n="split.item3">3 Items</option>
+                <option value="4" data-i18n="split.item4">4 Items</option>
+                <option value="5" data-i18n="split.item5">5 Items</option>
+              </select>
+            </label>
+
+            <label class="v14-dock-select">
+              <span data-i18n="adv.maxQty">Max Items:</span>
+              <select id="cashoutMaxQtySelect" class="advisor-mini-sel num">
+                <option value="0" data-i18n="adv.auto">Auto</option>
+                <option value="1">≤ 1</option>
+                <option value="3">≤ 3</option>
+                <option value="5">≤ 5</option>
+                <option value="10">≤ 10</option>
+                <option value="25">≤ 25</option>
+              </select>
+            </label>
+
+            <label class="v14-dock-select">
+              <span data-i18n="adv.speed">Sell Speed:</span>
+              <select id="cashoutSpeedSelect" class="advisor-mini-sel">
+                <option value="ULTRA" data-i18n="adv.speed.ULTRA">Sells Instantly</option>
+                <option value="FAST" selected data-i18n="adv.speed.FAST">Fast Sellers</option>
+                <option value="MODERATE" data-i18n="adv.speed.MODERATE">All (Incl. Slower)</option>
+              </select>
+            </label>
+
+            <label class="v14-check-pill">
+              <input id="cashoutCleanToggle" type="checkbox" checked />
+              <span data-i18n="adv.cleanPool">Hide Rare/Dead Skins</span>
+            </label>
+
+            <label class="v14-check-pill">
+              <input id="cashoutVerifiedOnly" type="checkbox" />
+              <span data-i18n="adv.steamEvidence">Require Steam sales and listings</span>
+            </label>
+          </div>
+        </div>
+
+        <section id="cashoutStudioHost" class="v14-studio" aria-live="polite"></section>
+      </div>
+
+      <!-- Interactive Step-2 Cashout Desk (Exact Visual Mirror of Trade Desk Step 2) -->
+      <div id="cashoutDeskSection" class="v14-section-heading">
+        <h3>💸 <span data-i18n="cashout.deskHeading">Active Steam Cashout Desk (Step 2)</span></h3>
+      </div>
+
+      <div class="panel leg-card cashout-desk-card">
+        <div>
+          <div class="leg-head">
+            <div>
+              <div class="leg-step-badge txt-gold" data-i18n="cashout.deskBadge">STEP 2 • DIRECT STEAM TO CASH</div>
+              <h2><span data-i18n="cashout.deskTitle">Steam Buy → Sell</span> (<span class="mkt-name">CSFloat</span>)</h2>
+            </div>
+            <span id="cashoutMultBadge" class="pill pill-gold">M₂ = 0.0000x</span>
+          </div>
+
+          <div id="cashoutDeskHost" class="desk-basket-host"></div>
+        </div>
+
+        <div class="leg-breakdown">
+          <div class="breakdown-row">
+            <span class="breakdown-label"><span class="mkt-name">CSFloat</span> <span data-i18n="leg2.net">Net Cash Proceeds / Item</span></span>
+            <span id="cashoutOutNetM2" class="breakdown-val">$0.00</span>
+          </div>
+          <div class="breakdown-row">
+            <span class="breakdown-label" data-i18n="leg2.qty">Exit Items &amp; Steam Leftover</span>
+            <span id="cashoutOutQ2" class="breakdown-val">0 units</span>
+          </div>
+          <div class="breakdown-row">
+            <span class="breakdown-label" data-i18n="leg2.ret">Cash Returned After Step 2</span>
+            <span id="cashoutOutCashReturn" class="breakdown-val txt-gold">$0.00</span>
+          </div>
+          <div class="breakdown-row">
+            <span class="breakdown-label" data-i18n="cashout.instantFloor">Instant Buy-Order Floor</span>
+            <span id="cashoutOutInstantFloor" class="breakdown-val txt-sec">—</span>
+          </div>
+          <div class="breakdown-row">
+            <span class="breakdown-label" data-i18n="leg2.loss">Cashout Discount / Loss</span>
+            <span id="cashoutOutLossPill" class="pill pill-mint">0.00% Loss</span>
           </div>
         </div>
       </div>
@@ -2030,6 +2243,10 @@
     <a href="/" class="mob-nav-btn is-active" data-tab="calculator">
       <span class="mob-nav-ico" aria-hidden="true">⚡</span>
       <span data-i18n="mob.desk">Desk</span>
+    </a>
+    <a href="/cashout" class="mob-nav-btn" data-tab="cashout">
+      <span class="mob-nav-ico" aria-hidden="true">⇄</span>
+      <span data-i18n="mob.cashout">Cashout</span>
     </a>
     <a href="/scanner" class="mob-nav-btn" data-tab="scanner">
       <span class="mob-nav-ico" aria-hidden="true">⌕</span>

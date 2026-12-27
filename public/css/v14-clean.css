@@ -139,36 +139,36 @@ body {
   gap: 10px;
 }
 
-/* Keep Nav Tabs + Fee Strip cleanly on ONE sleek row at >=1180px (saves 46px above the fold!) */
+/* Keep 6 Nav Tabs + Fee Strip cleanly on ONE sleek row at >=1180px (saves 46px above the fold!) */
 @media (min-width: 1180px) {
   .header-row-sub {
     flex-wrap: nowrap;
-    gap: 10px;
+    gap: 8px;
     padding-top: 2px;
   }
 
   .main-nav {
-    gap: 2px;
+    gap: 1px;
     flex-shrink: 0;
   }
 
   .nav-tab {
-    padding: 8px 10px;
-    font-size: 12.5px;
-    gap: 5px;
+    padding: 8px 8px;
+    font-size: 12px;
+    gap: 4px;
     white-space: nowrap;
   }
 
   .fee-strip {
     flex-wrap: nowrap;
-    gap: 6px;
+    gap: 5px;
     flex-shrink: 0;
   }
 
   .fee-chip {
-    padding: 3px 7px;
+    padding: 3px 6px;
     font-size: 11px;
-    gap: 4px;
+    gap: 3px;
   }
 }
 
@@ -1790,4 +1790,51 @@ body {
     width: 100%;
     justify-content: center;
   }
+}
+
+/* ========================================================================== */
+/* SPREAD V14.3 — Direct Steam Balance -> Cashout Page (Shared Step-2 Engine) */
+/* ========================================================================== */
+.cashout-ribbon {
+  border-left-color: var(--gold) !important;
+}
+
+.cashout-hero-strip {
+  border-top: 2px solid var(--gold);
+  background:
+    linear-gradient(115deg, rgba(244, 190, 28, 0.07) 0%, rgba(16, 224, 136, 0.03) 55%, var(--bg-surface) 92%);
+}
+
+[data-theme='light'] .cashout-hero-strip {
+  background:
+    linear-gradient(115deg, rgba(181, 124, 0, 0.055) 0%, rgba(5, 150, 105, 0.025) 55%, var(--bg-surface) 92%);
+}
+
+.cashout-blueprint-box {
+  border-top-color: var(--gold-border);
+}
+
+.cashout-desk-card {
+  border-top: 2px solid var(--gold);
+  max-width: 920px;
+  width: 100%;
+}
+
+.cashout-desk-card .desk-basket-host {
+  margin-top: 14px;
+}
+
+.cashout-inline-search {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--gold-border);
+  background: var(--bg-inset);
+}
+
+.cashout-inline-search .input {
+  padding: 7px 10px;
+  font-size: 12.5px;
 }

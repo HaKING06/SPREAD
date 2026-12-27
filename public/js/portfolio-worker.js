@@ -16,7 +16,7 @@
 
 import { screenPortfolio } from './core/portfolio.js';
 import { prepareV14Universe } from './core/v14-optimizer.js';
-import { quickEstimateV14, runV14StrategySuite, scanAlternativeMarketRoutes } from './core/strategy-profiles.js';
+import { quickEstimateV14, runSteamCashoutSuiteV14, runV14StrategySuite, scanAlternativeMarketRoutes } from './core/strategy-profiles.js';
 
 let cachedCatalogKey = '';
 let cachedItems = [];
@@ -121,6 +121,37 @@ self.onmessage = ({ data }) => {
       self.postMessage({ type: 'v14_full', seq, suite, routes });
     } catch (err) {
       self.postMessage({ type: 'v14_error', seq, error: String(err?.message || err) });
+    }
+    return;
+  }
+
+  if (data.type === 'v14_cashout') {
+    const { seq, catalogKey, items, opts, steamBalanceUsd, filters } = data;
+    try {
+      if (Array.isArray(items) && items.length) {
+        const nextKey = String(catalogKey || `inline:${items.length}`);
+        if (nextKey !== cachedCatalogKey) {
+          cachedCatalogKey = nextKey;
+          cachedItems = items;
+          universeCache.clear();
+        }
+      }
+      const activeItems = cachedItems;
+      if (!activeItems.length) {
+        self.postMessage({ type: 'v14_cashout_error', seq, error: 'Catalog not loaded in worker.' });
+        return;
+      }
+      const now = filters?.now || Date.now();
+      const stdUniverse = getUniverseCached(activeItems, cachedCatalogKey, { ...opts, useBuyOrderForLeg2: false }, 5, 'realistic', now);
+      const fastUniverse = getUniverseCached(activeItems, cachedCatalogKey, { ...opts, useBuyOrderForLeg2: false }, 2, 'fast', now);
+      const bidUniverse = getUniverseCached(activeItems, cachedCatalogKey, { ...opts, useBuyOrderForLeg2: true }, 5, 'realistic', now);
+      const suite = runSteamCashoutSuiteV14(activeItems, opts, steamBalanceUsd, {
+        ...filters,
+        precomputed: { stdUniverse, fastUniverse, bidUniverse }
+      });
+      self.postMessage({ type: 'v14_cashout_full', seq, suite });
+    } catch (err) {
+      self.postMessage({ type: 'v14_cashout_error', seq, error: String(err?.message || err) });
     }
     return;
   }
