@@ -25,3 +25,6 @@ database_id = "ccaabd75-10b6-45d3-bc06-e09faeb322c4"
 
 [triggers]
 crons = ["*/2 * * * *"]
+
+[build]
+command = "node scripts/collector-index.mjs"

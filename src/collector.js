@@ -1,6 +1,6 @@
 import { archiveBatch } from './archive.js';
 import { steamBuckets, steamRecord, steamFields } from './steam-history.js';
-import { recordProviderHealth, logRecommendationBatch, logPriceSnapshotBatch } from './d1-store.js';
+import { recordProviderHealth } from './d1-store.js';
 
 export const STATE_KEY = 'market-evidence-v1';
 const HOUR = 3600000;
@@ -53,22 +53,27 @@ async function download(url, stats) {
   return response;
 }
 
-export async function collectMarkets(env, parseGraph, now = Date.now(), snapshotHook = null) {
+// Assets are immutable for the lifetime of this deployment.
+let cachedCatalog;
+async function collectorCatalog(env) {
+  if (cachedCatalog) return cachedCatalog;
+  const response = await env.ASSETS.fetch(new Request('https://spread.haking.tr/data/collector-names.json'));
+  if (!response.ok) throw new Error('No catalog');
+  const names = await response.json();
+  if (!Array.isArray(names) || !names.length) throw new Error('Empty catalog');
+  return cachedCatalog = { names, allowed: new Set(names) };
+}
+
+export async function collectMarkets(env, parseGraph, now = Date.now()) {
   const store = env.SPREAD_EVIDENCE;
   const previous = await readCollector(env);
   if (previous.started && now - previous.started < 90000) return;
 
-  const response = await env.ASSETS.fetch(new Request('https://spread.haking.tr/data/catalog.json'));
-  if (!response.ok) throw new Error('No catalog');
-  const catalogItems = (await response.json()).items.filter((x) => !x.ph && (!x.mhn || x.mhn === x.n));
-  const names = catalogItems.map((x) => x.n);
-  const allowed = new Set(names);
-  if (!names.length) throw new Error('Empty catalog');
+  const { names, allowed } = await collectorCatalog(env);
 
   const state = {
     started: now,
     size: names.length,
-    lastBacktestLogAt: previous.lastBacktestLogAt || 0,
     steam: {},
     cash: {},
     stats: {}
@@ -150,22 +155,6 @@ export async function collectMarkets(env, parseGraph, now = Date.now(), snapshot
 
   if (env.CS2_SH_API_KEY) {
     await archiveBatch(env.CS2_SH_API_KEY, names, state, previous, now, parseGraph);
-  }
-
-  // Hourly walk-forward snapshot logging to Cloudflare D1 (runs even when user PC is off!)
-  if (env.SPREAD_DB && typeof snapshotHook === 'function' && now - (state.lastBacktestLogAt || 0) >= 6 * HOUR) {
-    try {
-      const pack = await snapshotHook(env, now);
-      if (pack?.recommendations?.length) {
-        await logRecommendationBatch(env, pack.recommendations, now);
-      }
-      if (pack?.snapshots?.length) {
-        await logPriceSnapshotBatch(env, pack.snapshots, now);
-      }
-      state.lastBacktestLogAt = now;
-    } catch {
-      // Never abort KV save if optional D1 backtest snapshot fails
-    }
   }
 
   state.finished = Date.now();

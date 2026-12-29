@@ -20,7 +20,7 @@
 
   <p>
     <a href="https://spread.haking.tr"><img src="https://img.shields.io/badge/Live-spread.haking.tr-F0B90B?style=flat-square" alt="Live Terminal" /></a>
-    <img src="https://img.shields.io/badge/Release-V14.0.0-10D981?style=flat-square" alt="SPREAD V14.0.0" />
+    <img src="https://img.shields.io/badge/Release-V14.3.1-10D981?style=flat-square" alt="SPREAD V14.3.1" />
     <img src="https://img.shields.io/badge/Strategies-12%20Profiles%20%7C%204%20Cross%20Routes-38BDF8?style=flat-square" alt="Strategies" />
     <img src="https://img.shields.io/badge/Catalog-6,000%2B%20Skins%20%7C%2020,000%2B%20Lookup-6366F1?style=flat-square" alt="Catalog" />
     <img src="https://img.shields.io/badge/Security-Zero%20Login%20%7C%20Strict%20CSP-10D981?style=flat-square" alt="Security" />
@@ -228,3 +228,7 @@ Cloudflare schedules a catalog scan every two minutes. KV stores independent cur
 ### Optional sales archive
 
 Configure the Worker secret `CS2_SH_API_KEY` with access to the Steam hourly sales, CSFloat daily sales and Steam order books at cs2.sh. The collector reads up to 100 exact names per scheduled run. Archive calls are disabled without the secret. Check `/api/collector` for configuration and source status. Listing timestamps are independent of the history fetch. Waxpeer references do not qualify as executed trades.
+
+### Collector and backtest (14.3.1)
+
+Run `npm ci` before deploying with `npx wrangler deploy`. The Wrangler build generates the collector index from the current catalog. The two-minute job writes price evidence independently of simulations. GitHub Actions runs the four-budget backtest every six hours (subject to runner delays). Use `node scripts/backtest.mjs --dry-run` to check the live feed without writing to D1. Only the main-branch backtest workflow in HaKING06/SPREAD can submit results using its short-lived GitHub OIDC token.

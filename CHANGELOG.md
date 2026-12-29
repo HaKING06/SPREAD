@@ -2,6 +2,11 @@
 
 All notable changes to **SPREAD** (`https://spread.haking.tr`) are documented here.
 
+## [14.3.1] — 2026-12-29
+
+- Keep the two-minute collector independent of six-hour strategy calculations. Preserve provider batches, cooldowns and price freshness rules.
+- Generate the filtered collector name index at build time. Run the existing four-budget simulation in GitHub Actions and authenticate D1 ingestion with GitHub OIDC.
+
 ## [14.0.0] — 2026-12-22 — Next Generation SPREAD Agent
 
 ### Added

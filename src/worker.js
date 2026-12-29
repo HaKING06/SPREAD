@@ -4,7 +4,7 @@ import { BRAND, PATH_TO_TAB, ROUTES } from '../public/js/core/config.js';
 import { DICT } from '../public/js/core/i18n.js';
 import { calcRealisticSteamSell, steamRecord, steamFields } from './steam-history.js';
 import { readProviderHealth, readWalkForwardReport } from './d1-store.js';
-import { runV14StrategySuite } from '../public/js/core/strategy-profiles.js';
+import { ingestBacktest } from './ingest.js';
 /**
  * SPREAD (spread.haking.tr) — Cloudflare Worker + Static Assets Entry Point
  *
@@ -297,7 +297,7 @@ async function handleApiMarket(request, env, ctx) {
     if (!liveCount) return Response.json({ ok: false, error: 'No matching live prices' }, { status: 503 });
     const payload = {
       ok: true,
-      version: '14.0.0',
+      version: '14.3.1',
       mode: 'live-edge',
       steamEvidence: {
         historyCount,
@@ -952,76 +952,19 @@ function parseSteamSummaryCount(htmlStr) {
       .transform(response);
   }
 
-  async function buildHourlyBacktestSnapshot(env, now = Date.now()) {
-    const req = new Request('https://spread.haking.tr/api/market');
-    const res = await handleApiMarket(req, env, { waitUntil() {} });
-    if (!res.ok) return null;
-    const market = await res.json();
-    const catRes = await env.ASSETS.fetch(new Request('https://spread.haking.tr/data/catalog.json'));
-    if (!catRes.ok) return null;
-    const catalog = (await catRes.json()).items || [];
-    const items = catalog.filter((i) => market.prices?.[i.n] && !i.ph).map((i) => ({ ...i, ...market.prices[i.n] }));
-    if (!items.length) return null;
-
-    const opts = { marketplace: 'CSFLOAT', sellFeePct: 2.0, buyFeePct: 0, withdrawFeePct: 0 };
-    const recommendations = [];
-    const trackedNames = new Set();
-    const bucketHour = Math.floor(now / 3600000);
-
-    for (const budgetUsd of [50, 150, 300, 900]) {
-      const suite = runV14StrategySuite(items, opts, budgetUsd, { now });
-      for (const pid of ['SPREAD_AI', 'MAX_NET_PROFIT']) {
-        const plan = suite.profiles.find((p) => p.id === pid)?.plan;
-        if (!plan) continue;
-        recommendations.push({
-          id: `${bucketHour}_${pid}_${budgetUsd}`,
-          createdAt: now,
-          budgetUsd,
-          profileId: pid,
-          marketplace: 'CSFLOAT',
-          expectedProfitUsd: plan.cashOnlyProfitUsd,
-          expectedRoiPct: plan.cashOnlyRoiPct,
-          expectedDays: plan.avgDays,
-          entryCostUsd: plan.entryCostUsd,
-          verifiedStatus: plan.verifiedStatus,
-          l1: plan.leg1Lines.map((l) => ({ n: l.item.n, qty: l.qty, unitBuyUsd: l.unitBuyUsd, unitSteamUsd: l.unitSteamUsd })),
-          l2: plan.leg2Lines.map((l) => ({ n: l.item.n, qty: l.qty, unitSteamUsd: l.unitSteamUsd, unitSellUsd: l.unitSellUsd }))
-        });
-        for (const l of [...plan.leg1Lines, ...plan.leg2Lines]) trackedNames.add(l.item.n);
-      }
-    }
-
-    const snapshots = [];
-    for (const n of trackedNames) {
-      const p = market.prices[n];
-      if (!p) continue;
-      snapshots.push({
-        itemName: n,
-        observedAt: now,
-        steamRealistic: p.stEwma || p.stReal || p.s || 0,
-        steamAsk: p.stSellOrd || p.stRecentAsk || p.s || 0,
-        csfloatAsk: p.cf || 0,
-        youpinAsk: p.yp || 0,
-        buffAsk: p.b || 0,
-        stSold7d: p.st7 || 0,
-        cfSold7d: p.cf7 || 0
-      });
-    }
-    return { recommendations, snapshots };
-  }
-
   export default {
       async scheduled(event, env, ctx) {
-        ctx.waitUntil(collectMarkets(env, parseCsfloatGraphDetailed, Date.now(), buildHourlyBacktestSnapshot));
+        ctx.waitUntil(collectMarkets(env, parseCsfloatGraphDetailed));
       },
       async fetch(request, env, ctx) {
         const url = new URL(request.url);
 
+        if (url.pathname === '/api/internal/backtest' && request.method === 'POST') return ingestBacktest(request, env);
         if (url.pathname === '/api/collector' && request.method === 'GET') {
           const { started, finished, size, steam, cash, stats } = await readCollector(env);
           const ev = await readEvidence(env);
           return Response.json({
-            version: '14.0.0',
+            version: '14.3.1',
             archiveConfigured: Boolean(env.CS2_SH_API_KEY),
             d1Configured: Boolean(env.SPREAD_DB),
             started,
@@ -1052,7 +995,7 @@ function parseSteamSummaryCount(htmlStr) {
           }
           return Response.json({
             ok: true,
-            version: '14.0.0',
+            version: '14.3.1',
             updatedAt: new Date(now).toISOString(),
             archiveConfigured: Boolean(env.CS2_SH_API_KEY),
             d1Configured: Boolean(env.SPREAD_DB),
@@ -1070,7 +1013,7 @@ function parseSteamSummaryCount(htmlStr) {
 
         if (url.pathname === '/api/backtest' && request.method === 'GET') {
           const report = await readWalkForwardReport(env);
-          return Response.json({ ok: true, version: '14.0.0', ...report }, {
+          return Response.json({ ok: true, version: '14.3.1', ...report }, {
             headers: { 'Cache-Control': 'public, max-age=300, s-maxage=300' }
           });
         }

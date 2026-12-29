@@ -22,3 +22,5 @@ Thumbs.db
 
 /steam.json
 /steam-retry.txt
+
+/public/data/collector-names.json

@@ -78,7 +78,7 @@ for (const u of [...uni]
 fs.writeFileSync('screening.json', JSON.stringify({
   updatedAt: market.updatedAt,
   scanned: items.length,
-  version: '14.0.0',
+  version: '14.3.1',
   shortlist
 }, null, 2));
 console.log('Scanned', items.length, 'items,', shortlist.length, 'V14 plans, hotQueue:', hotQueue.size);

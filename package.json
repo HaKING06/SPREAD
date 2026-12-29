@@ -1,6 +1,6 @@
 {
   "name": "spread-haking-tr",
-  "version": "14.0.0",
+  "version": "14.3.1",
   "description": "SPREAD (spread.haking.tr) — Live CS2 Two-Way Arbitrage Terminal for CSFloat & Youpin898 <-> Steam Community Market.",
   "type": "module",
   "homepage": "https://spread.haking.tr",
@@ -22,5 +22,8 @@
     "arbitrage",
     "trading-terminal",
     "cloudflare-pages"
-  ]
+  ],
+  "dependencies": {
+    "jose": "6.3.1"
+  }
 }

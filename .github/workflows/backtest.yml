@@ -1,0 +1,24 @@
+name: Six-hour strategy backtest
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/backtest.yml', 'scripts/backtest.mjs']
+permissions:
+  contents: read
+  id-token: write
+concurrency: spread-backtest
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/backtest.mjs
